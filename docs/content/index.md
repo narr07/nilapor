@@ -38,25 +38,7 @@ Rapor SD [langsung dari data Dapodik]{.text-primary}, dicetak dari laptop sekola
   :::
 
 #default
-  :::prose-pre
-  ---
-  code: |
-    [Laptop admin: Dapodik + NILAPOR]
-      ├── Data induk : Web Service Dapodik (sekolah, guru, rombel, siswa)
-      ├── Penilaian  : TP, nilai, capaian, ekskul, kokurikuler
-      ├── Sesi Online: guru tarik data & kirim nilai lewat link + PIN
-      └── Hasil      : leger, rapor per kelas, transkrip, kirim ke Dapodik
-  filename: Alur data NILAPOR
-  ---
-
-  ```txt [Alur data NILAPOR]
-  [Laptop admin: Dapodik + NILAPOR]
-    ├── Data induk : Web Service Dapodik (sekolah, guru, rombel, siswa)
-    ├── Penilaian  : TP, nilai, capaian, ekskul, kokurikuler
-    ├── Sesi Online: guru tarik data & kirim nilai lewat link + PIN
-    └── Hasil      : leger, rapor per kelas, transkrip, kirim ke Dapodik
-  ```
-  :::
+  :alur-nilapor
 ::
 
 ::u-page-section{class="dark:bg-neutral-950"}
@@ -160,7 +142,7 @@ Dibuat untuk pekerjaan rapor di SD
       variant: ghost
       icon: i-lucide-globe
   title: Siap menyiapkan rapor semester ini?
-  description: Gratis untuk sekolah (lisensi MIT). Sekeluarga dengan NILUJI, aplikasi ujian CBT offline untuk sekolah.
+  description: Gratis dan bersumber terbuka (lisensi MIT). Sekeluarga dengan NILUJI, aplikasi ujian CBT offline untuk sekolah.
   class: dark:bg-neutral-950
   ---
 

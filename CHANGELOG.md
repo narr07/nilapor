@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (belum dirilis)
+## 0.1.0 (13 Desember 2026)
 
 ### Logo dan tampilan
 
@@ -36,3 +36,9 @@
 - NILAPOR berdiri sendiri, terpisah dari NILUJI: rapor SD Kurikulum Merdeka yang berjalan di laptop sekolah dan mengambil data dari Web Service Dapodik.
 - Proses yang membaca atau menulis data berjalan di latar belakang supaya jendela tidak membeku.
 - Izin aplikasi dibuat seminimal mungkin.
+
+### Pembaruan aplikasi
+
+- Saat dibuka dan tersambung ke internet, NILAPOR memeriksa versi baru lalu menawarkan tombol Update sekarang beserta daftar perubahannya. Tidak ada yang diunduh sebelum pengguna setuju.
+- Tombol Cek pembaruan di halaman Tentang untuk memeriksa kapan saja.
+- File pembaruan ditandatangani dan diperiksa sebelum dipasang. Nilai, rapor, dan backup tetap aman.

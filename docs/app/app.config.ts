@@ -1,6 +1,6 @@
-// Repo GitHub NILAPOR belum dibuat, jadi tautan GitHub (repo, issues, sunting halaman) belum dipasang.
 // Tautan ke permadi.dev sengaja dipasang di header, footer, dan daftar isi sebagai tautan balik.
 const PERMADI = "https://permadi.dev";
+const REPO = "https://github.com/narr07/nilapor";
 
 export default defineAppConfig({
 	ui: {
@@ -63,6 +63,14 @@ export default defineAppConfig({
 				target: "_blank",
 				color: "neutral" as const,
 				variant: "ghost" as const
+			},
+			{
+				"icon": "i-simple-icons-github",
+				"to": REPO,
+				"target": "_blank",
+				"aria-label": "Repositori GitHub NILAPOR",
+				"color": "neutral" as const,
+				"variant": "ghost" as const
 			}
 		]
 	},
@@ -87,6 +95,18 @@ export default defineAppConfig({
 				icon: "i-lucide-layout-grid",
 				to: `${PERMADI}/id/projek`,
 				target: "_blank"
+			},
+			{
+				label: "Laporkan Masalah",
+				icon: "i-lucide-bug",
+				to: `${REPO}/issues`,
+				target: "_blank"
+			},
+			{
+				"icon": "i-simple-icons-github",
+				"to": REPO,
+				"target": "_blank",
+				"aria-label": "NILAPOR di GitHub"
 			}
 		]
 	},
@@ -94,6 +114,7 @@ export default defineAppConfig({
 		title: "Daftar Isi Halaman",
 		bottom: {
 			title: "Tautan Cepat",
+			edit: `${REPO}/edit/main/docs/content`,
 			links: [
 				{
 					icon: "i-lucide-download",
@@ -109,6 +130,12 @@ export default defineAppConfig({
 					icon: "i-lucide-user",
 					label: "Dinar Permadi (permadi.dev)",
 					to: PERMADI,
+					target: "_blank"
+				},
+				{
+					icon: "i-lucide-star",
+					label: "Beri Bintang di GitHub",
+					to: REPO,
 					target: "_blank"
 				}
 			]

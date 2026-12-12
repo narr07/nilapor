@@ -36,7 +36,10 @@
 	},
 	"bundle": {
 		"active": true,
-		"targets": ["nsis", "msi"],
+		"targets": [
+			"nsis",
+			"msi"
+		],
 		"category": "Education",
 		"publisher": "narr07",
 		"homepage": "https://github.com/narr07/nilapor",
@@ -48,6 +51,18 @@
 			"icons/128x128@2x.png",
 			"icons/icon.icns",
 			"icons/icon.ico"
-		]
+		],
+		"createUpdaterArtifacts": true
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI0OUMxRkI1QjJCNjI0NkQKUldSdEpMYXl0UitjSkNFSVE1eEJ1TFRtWlBJSjBFZnhKZ0w1TG1xOEtiWkg0eDgvT2VieTBlam4K",
+			"endpoints": [
+				"https://github.com/narr07/nilapor/releases/latest/download/latest.json"
+			],
+			"windows": {
+				"installMode": "passive"
+			}
+		}
 	}
 }

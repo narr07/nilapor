@@ -23,6 +23,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "proces
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 reqwest = { version = "0.12", features = ["json"] }
 bcrypt = "0.17"
+# Pembaruan aplikasi dari GitHub Releases; dikunci karena tauri =2.9.5.
+tauri-plugin-updater = "=2.9.0"
+tauri-plugin-process = "=2.3.1"
 
 # bcrypt sangat lambat tanpa optimasi; login di build dev terasa macet tanpa ini.
 [profile.dev.package.bcrypt]

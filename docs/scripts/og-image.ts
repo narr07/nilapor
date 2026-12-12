@@ -46,7 +46,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" v
 	</g>`).join("")}
 
 	<text x="1120" y="580" text-anchor="end" font-family="${font}" font-size="28" font-weight="600" fill="#94a3b8">nilapor.permadi.dev</text>
-	<text x="1120" y="540" text-anchor="end" font-family="${font}" font-size="26" fill="#64748b">Gratis untuk sekolah</text>
+	<text x="1120" y="540" text-anchor="end" font-family="${font}" font-size="26" fill="#64748b">Gratis &amp; open source</text>
 </svg>`;
 
 await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(OUT);

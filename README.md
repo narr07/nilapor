@@ -36,6 +36,18 @@ bun run desktop:build    # installer di src-tauri/target/release/bundle
 
 Data aplikasi tersimpan di `%APPDATA%\com.narr07.nilapor\nilapor.sqlite`. Untuk menguji dengan folder data lain, set `NILAPOR_DATA_DIR`.
 
+## Rilis dan pembaruan
+
+NILAPOR yang terpasang memeriksa `latest.json` di GitHub Releases saat dibuka. Bila ada versi baru, pengguna ditawari **Update sekarang** atau **Nanti**; tidak ada yang diunduh sebelum pengguna setuju. File pembaruan ditandatangani, dan kunci publiknya ada di `src-tauri/tauri.conf.json` (`plugins.updater`).
+
+Cara merilis:
+
+1. Samakan versi di `package.json`, `src-tauri/Cargo.toml`, dan `src-tauri/tauri.conf.json`.
+2. Di `CHANGELOG.md`, ganti `(belum dirilis)` pada bagian versi itu dengan tanggal rilis. Isi bagian ini menjadi catatan rilis dan tampil di jendela pembaruan.
+3. Commit, lalu dorong tag: `git tag v0.1.0 && git push origin v0.1.0`.
+
+Workflow `.github/workflows/release.yml` menjalankan CI, membangun installer Windows, menandatanganinya, dan menerbitkan rilis beserta `latest.json`. Workflow ini butuh secret repo `TAURI_SIGNING_PRIVATE_KEY` dan `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Kunci privat tidak pernah masuk repo; jika hilang, versi yang sudah terpasang tidak bisa diperbarui otomatis lagi.
+
 ## Situs panduan
 
 Folder `docs/` berisi situs https://nilapor.permadi.dev (Nuxt Content). Lihat [docs/README.md](docs/README.md).

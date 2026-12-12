@@ -13,6 +13,16 @@
 		}
 	}
 
+	// Cek pembaruan kapan saja. Bila ada versi baru, jendela pembaruan (UpdateNotifier) terbuka.
+	const { checking, error: updateError, cek } = useUpdater();
+	const pesanUpdate = ref("");
+	async function periksaPembaruan() {
+		pesanUpdate.value = "";
+		const ada = await cek();
+		if (!ada && !updateError.value)
+			pesanUpdate.value = `${appConfig.app.name} sudah versi terbaru.`;
+	}
+
 	const info = [
 		{ icon: "lucide:hard-drive", judul: "Data tersimpan di laptop ini", isi: "Nilai dan rapor disimpan di laptop sekolah, bukan di server internet." },
 		{ icon: "lucide:refresh-cw", judul: "Data induk dari Dapodik", isi: "Sekolah, guru, siswa, rombel, dan pembelajaran ditarik lewat Web Service Dapodik dan hanya bisa diperbaiki di Dapodik." },
@@ -53,7 +63,30 @@
 					to="/tentang/changelog">
 					Lihat perubahan
 				</UButton>
+				<UButton
+					icon="lucide:refresh-cw"
+					color="neutral"
+					variant="soft"
+					:loading="checking"
+					@click="periksaPembaruan">
+					Cek pembaruan
+				</UButton>
 			</div>
+			<UAlert
+				v-if="pesanUpdate"
+				class="mt-3"
+				color="success"
+				variant="subtle"
+				icon="lucide:circle-check"
+				:title="pesanUpdate" />
+			<UAlert
+				v-else-if="updateError"
+				class="mt-3"
+				color="error"
+				variant="subtle"
+				icon="lucide:triangle-alert"
+				title="Gagal memeriksa pembaruan"
+				:description="updateError" />
 		</UCard>
 
 		<div class="grid gap-4 sm:grid-cols-3">
@@ -78,17 +111,27 @@
 						narr07 (Dinar Permadi)
 					</p>
 					<p class="text-muted">
-						Lisensi MIT. Sekeluarga dengan NILUJI, aplikasi ujian CBT offline.
+						Lisensi MIT, kode terbuka di GitHub. Sekeluarga dengan NILUJI, aplikasi ujian CBT offline.
 					</p>
 				</div>
-				<UButton
-					icon="lucide:globe"
-					color="neutral"
-					variant="soft"
-					size="sm"
-					@click="buka('https://permadi.dev')">
-					permadi.dev
-				</UButton>
+				<div class="flex flex-wrap gap-2">
+					<UButton
+						icon="lucide:globe"
+						color="neutral"
+						variant="soft"
+						size="sm"
+						@click="buka('https://permadi.dev')">
+						permadi.dev
+					</UButton>
+					<UButton
+						icon="lucide:code"
+						color="neutral"
+						variant="soft"
+						size="sm"
+						@click="buka(appConfig.app.repo)">
+						Kode sumber
+					</UButton>
+				</div>
 			</div>
 		</UCard>
 	</div>

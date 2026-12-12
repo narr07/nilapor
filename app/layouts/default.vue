@@ -78,5 +78,7 @@
 		</UDashboardSidebar>
 
 		<slot />
+
+		<UpdateNotifier />
 	</UDashboardGroup>
 </template>

@@ -1,0 +1,99 @@
+name: Rilis NILAPOR
+
+# Rilis dibuat dengan mendorong tag versi, misalnya: git tag v0.1.0 && git push origin v0.1.0
+# Sebelumnya: samakan versi di package.json, src-tauri/Cargo.toml, dan src-tauri/tauri.conf.json,
+# lalu ganti "(belum dirilis)" di CHANGELOG.md dengan tanggal rilis.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.94.1
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      # Versi di tiga file harus sama, tag (bila ada) harus cocok, dan CHANGELOG sudah bertanggal.
+      # Catatan rilis diambil dari bagian versi ini di CHANGELOG.md dan juga tampil di jendela
+      # pembaruan di aplikasi (lewat latest.json).
+      - name: Periksa versi dan ambil catatan rilis
+        id: notes
+        shell: bash
+        run: |
+          VERSION=$(bun -e 'console.log(require("./package.json").version)')
+          CONF=$(bun -e 'console.log(require("./src-tauri/tauri.conf.json").version)')
+          # Runner Windows memakai akhir baris CRLF; buang \r dulu supaya perbandingan teks tepat.
+          tr -d '\r' < src-tauri/Cargo.toml > cargo.lf
+          tr -d '\r' < CHANGELOG.md > changelog.lf
+          CARGO=$(sed -n 's/^version = "\(.*\)"$/\1/p' cargo.lf | head -1)
+          if [ "$VERSION" != "$CONF" ] || [ "$VERSION" != "$CARGO" ]; then
+            echo "::error::Versi tidak sama: package.json $VERSION, tauri.conf.json $CONF, Cargo.toml $CARGO"
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$VERSION" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} tidak cocok dengan versi v$VERSION"
+            exit 1
+          fi
+          HEAD=$(grep -m1 -E "^## v?$VERSION( |$)" changelog.lf || true)
+          if [ -z "$HEAD" ]; then
+            echo "::error::CHANGELOG.md belum punya bagian ## $VERSION"
+            exit 1
+          fi
+          if echo "$HEAD" | grep -qi "belum"; then
+            echo "::error::CHANGELOG.md masih menulis '$HEAD'. Ganti dengan tanggal rilis dulu."
+            exit 1
+          fi
+          awk -v head="$HEAD" '/^## / { if (found) exit; if ($0 == head) { found = 1; next } } found' changelog.lf > release-notes.md
+          {
+            echo "body<<EOF_CATATAN_RILIS"
+            cat release-notes.md
+            echo "EOF_CATATAN_RILIS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build dan terbitkan rilis
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Menandatangani file pembaruan. Kunci publiknya ada di tauri.conf.json (plugins.updater).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: NILAPOR v__VERSION__
+          releaseBody: |
+            ${{ steps.notes.outputs.body }}
+
+            ---
+
+            ## Unduh NILAPOR v__VERSION__
+
+            - **Windows (64-bit)**: unduh `NILAPOR___VERSION___x64-setup.exe`, lalu jalankan.
+            - NILAPOR yang sudah terpasang akan menawarkan versi ini sendiri saat dibuka dan tersambung ke internet.
+
+            Panduan pemasangan dan pemakaian: https://nilapor.permadi.dev/
+          releaseDraft: false
+          prerelease: false
+          # Updater hanya membaca satu entri windows-x86_64 di latest.json. Sekolah memasang dari
+          # setup.exe (NSIS), jadi pembaruannya juga memakai setup.exe, bukan .msi.
+          updaterJsonPreferNsis: true
