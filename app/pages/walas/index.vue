@@ -1,6 +1,10 @@
 <script setup lang="ts">
+	import type { KelasIsian } from "~/utils/isianExcel";
+	import { invoke } from "@tauri-apps/api/core";
+
 	// Gabungan Input Kelengkapan e-Rapor (Kehadiran, Catatan Wali Kelas, Kenaikan Kelas) jadi satu tabel
 	// per kelas, tersimpan otomatis. Wali kelas: kelas yang ia walikan. Admin: semua kelas.
+	// Bisa juga diisi sekaligus lewat template Excel (satu sheet per kelas).
 
 	const db = useDb();
 	const toast = useToast();
@@ -81,14 +85,14 @@
 	const pending = new Map<string, { timer: ReturnType<typeof setTimeout>, run: () => Promise<void> }>();
 	const saveState = ref<"idle" | "saving" | "saved" | "error">("idle");
 
-	function simpanSql(s: IsianWalas) {
+	function simpanSql(s: IsianWalas, rombel = rombelId.value) {
 		return {
 			sql: `INSERT INTO rapor_siswa (semester_id, peserta_didik_id, rombongan_belajar_id, sakit, izin, alpa, catatan, naik, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
 				ON CONFLICT (semester_id, peserta_didik_id) DO UPDATE SET rombongan_belajar_id = excluded.rombongan_belajar_id,
 					sakit = excluded.sakit, izin = excluded.izin, alpa = excluded.alpa, catatan = excluded.catatan, naik = excluded.naik,
 					updated_at = excluded.updated_at`,
-			params: [session.value?.semesterId, s.pesertaDidikId, rombelId.value, s.sakit, s.izin, s.alpa, s.catatan.trim() || null, s.naik]
+			params: [session.value?.semesterId, s.pesertaDidikId, rombel, s.sakit, s.izin, s.alpa, s.catatan.trim() || null, s.naik]
 		};
 	}
 
@@ -202,6 +206,81 @@
 		const belum = siswa.value.filter(s => s.naik === null);
 		belum.forEach(s => setNaik(s, 1));
 		toast.add({ title: belum.length ? `${belum.length} siswa ditandai ${kelas.value && kelas.value.tingkat >= 6 ? "lulus" : "naik kelas"}` : "Semua siswa sudah diputuskan", color: belum.length ? "success" : "neutral" });
+	}
+
+	// ===== Template Excel: semua kelas yang bisa diisi pengguna ini, satu sheet per kelas =====
+	const fileInput = ref<HTMLInputElement>();
+	const busy = ref(false);
+
+	async function muatSemuaKelas(): Promise<KelasIsian[]> {
+		const sem = session.value?.semesterId;
+		const ids = kelasList.value.map(k => k.value);
+		if (!sem || !ids.length)
+			return [];
+		const rows = await db.query<IsianWalas & { rombelId: string }>(
+			`SELECT a.rombongan_belajar_id AS rombelId, s.peserta_didik_id AS pesertaDidikId, s.nama, s.nisn, s.jenis_kelamin AS jenisKelamin,
+				w.sakit, w.izin, w.alpa, COALESCE(w.catatan, '') AS catatan, w.naik
+			FROM anggota_rombel a JOIN siswa_rapor s USING (peserta_didik_id)
+			LEFT JOIN rapor_siswa w ON w.peserta_didik_id = s.peserta_didik_id AND w.semester_id = ?
+			WHERE a.rombongan_belajar_id IN (${ids.map(() => "?").join(",")}) ORDER BY s.nama COLLATE NOCASE`,
+			[sem, ...ids]
+		);
+		return kelasList.value.map(k => ({ rombelId: k.value, nama: k.label, tingkat: k.tingkat, siswa: rows.filter(r => r.rombelId === k.value) }));
+	}
+
+	async function unduhTemplate() {
+		busy.value = true;
+		try {
+			await flush();
+			const semua = await muatSemuaKelas();
+			const nama = semua.length > 1 ? "Semua Kelas" : semua[0]?.nama ?? "";
+			const path = await invoke<string>("save_to_downloads", {
+				fileName: `Kelengkapan Rapor ${nama} ${semesterLabel(session.value?.semesterId).replace("/", "-")}.xlsx`,
+				bytes: Array.from(buildWalasWorkbook(semua, genap.value))
+			});
+			toast.add({ title: "Template tersimpan di Downloads", description: path, color: "success", actions: [{ label: "Buka Folder", onClick: () => { invoke("reveal_file", { path }); } }] });
+		}
+		catch (e) {
+			toast.add({ title: "Gagal membuat template", description: pesanError(e), color: "error" });
+		}
+		finally {
+			busy.value = false;
+		}
+	}
+
+	async function importExcel(e: Event) {
+		const el = e.target as HTMLInputElement;
+		const file = el.files?.[0];
+		el.value = "";
+		if (!file)
+			return;
+		busy.value = true;
+		try {
+			await flush();
+			const { hasil, ditolak, sheetTerbaca } = readWalasWorkbook(await file.arrayBuffer(), await muatSemuaKelas(), genap.value);
+			const catatanTolak = ditolak.length ? `\n\n${ditolak.length} isian dilewati:\n${ditolak.slice(0, 8).join("\n")}${ditolak.length > 8 ? "\n…" : ""}` : "";
+			if (!sheetTerbaca) {
+				swal.error("Bukan template kelas ini", "Tidak ada sheet yang namanya cocok dengan kelas Anda. Unduh template dari halaman ini, isi, lalu import lagi.");
+				return;
+			}
+			const jumlah = hasil.reduce((n, h) => n + h.siswa.length, 0);
+			if (!jumlah) {
+				await swal.fire({ type: "info", title: "Tidak ada yang berubah", text: `Isian di file sama dengan yang sudah tersimpan.${catatanTolak}` });
+				return;
+			}
+			const lingkup = hasil.length > 1 ? ` di ${hasil.length} kelas` : "";
+			if (!await swal.confirm(`Perbarui ${jumlah} siswa${lingkup}?`, `Isian dari file menggantikan isian lama siswa tersebut. Sel kosong di file tidak mengubah apa pun.${catatanTolak}`, "Perbarui"))
+				return;
+			await db.batch(hasil.flatMap(h => h.siswa.map(s => simpanSql(s, h.rombelId))));
+			await load();
+			toast.add({ title: `${jumlah} siswa diperbarui dari Excel`, color: "success" });
+		}
+		catch (err) {
+			swal.error("Gagal import", pesanError(err));
+		}
+		finally {
+			busy.value = false;
+		}
 	}
 
 	// ===== Ringkasan & cari =====
@@ -319,6 +398,34 @@
 					@click="naikSemua">
 					{{ kelas && kelas.tingkat >= 6 ? "Luluskan" : "Naikkan" }} yang belum diputuskan
 				</UButton>
+				<div class="ms-auto flex flex-wrap items-center gap-2">
+					<UTooltip :text="kelasList.length > 1 ? 'Satu file berisi semua kelas, satu sheet per kelas' : 'Isi kehadiran, catatan, dan kenaikan di Excel'">
+						<UButton
+							size="sm"
+							variant="soft"
+							color="neutral"
+							icon="lucide:file-down"
+							:loading="busy"
+							@click="unduhTemplate">
+							Unduh Template
+						</UButton>
+					</UTooltip>
+					<UButton
+						size="sm"
+						variant="soft"
+						icon="lucide:upload"
+						:disabled="busy"
+						@click="fileInput?.click()">
+						Import Excel
+					</UButton>
+					<input
+						ref="fileInput"
+						type="file"
+						accept=".xlsx,.xls"
+						class="hidden"
+						aria-label="Pilih file Excel Kelengkapan Rapor"
+						@change="importExcel">
+				</div>
 			</div>
 
 			<div v-if="loading" class="space-y-2">

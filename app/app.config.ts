@@ -1,7 +1,10 @@
+// Versi diambil dari package.json supaya selalu sama dengan installer (lihat README, Rilis dan pembaruan).
+import pkg from "../package.json";
+
 export default defineAppConfig({
 	app: {
 		name: "NILAPOR",
-		version: "0.1.0",
+		version: pkg.version,
 		description: "Rapor SD Kurikulum Merdeka yang berjalan di laptop sekolah dan terhubung ke Web Service Dapodik.",
 		author: "narr07",
 		repo: "https://github.com/narr07/nilapor",

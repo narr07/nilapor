@@ -12,8 +12,11 @@
 	});
 
 	const rilis = uraiChangelog(changelogMd);
-	const terbaru = rilis[0];
-	const belumRilis = computed(() => !terbaru || /belum/i.test(terbaru.keterangan ?? ""));
+	const belum = (r?: { keterangan?: string }) => /belum/i.test(r?.keterangan ?? "");
+	// Tombol unduh memakai versi terbaru yang sudah dirilis; versi teratas yang "belum dirilis" hanya diumumkan.
+	const terbaru = rilis.find(r => !belum(r));
+	const disiapkan = belum(rilis[0]) ? rilis[0] : undefined;
+	const belumRilis = computed(() => !terbaru);
 	// Tautan langsung ke installer NSIS di rilis versi ini (nama berkas dari tauri-action).
 	const unduhExe = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR_${terbaru?.versi}_x64-setup.exe`);
 </script>
@@ -24,7 +27,7 @@
 			<div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
 				<div class="max-w-2xl space-y-2">
 					<UBadge :color="belumRilis ? 'warning' : 'success'" variant="subtle" size="sm">
-						{{ belumRilis ? `Versi ${terbaru?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${terbaru?.versi}` }}
+						{{ belumRilis ? `Versi ${disiapkan?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${terbaru?.versi}` }}
 					</UBadge>
 					<h1 class="text-2xl font-bold text-highlighted sm:text-3xl">
 						Unduh NILAPOR untuk Windows
@@ -35,6 +38,9 @@
 					</p>
 					<p v-if="belumRilis" class="text-sm text-muted">
 						Installer belum diterbitkan. Setelah rilis pertama, berkasnya tersedia di halaman ini dan di GitHub Releases.
+					</p>
+					<p v-else-if="disiapkan" class="text-sm text-muted">
+						Versi {{ disiapkan.versi }} sedang disiapkan. NILAPOR yang sudah terpasang akan menawarkannya sendiri setelah dirilis.
 					</p>
 				</div>
 				<div class="flex shrink-0 flex-wrap items-center gap-3">

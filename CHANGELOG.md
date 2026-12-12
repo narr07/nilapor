@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (13 Desember 2026)
+
+### Isi rapor lewat Excel
+
+- Kelengkapan Rapor punya tombol Unduh Template dan Import Excel: kehadiran, catatan wali kelas, dan kenaikan kelas semua siswa bisa diisi sekaligus di Excel. Admin mendapat satu file berisi semua kelas, satu sheet per kelas.
+- Nilai Ekstrakurikuler juga bisa diisi lewat template: predikat (SB, B, C, K, atau tulisan lengkapnya) dan keterangan, satu sheet per ekskul.
+- Di catatan wali kelas, tulis {nama} untuk diganti nama panggilan siswa.
+- Sel kosong di file tidak mengubah isian yang sudah ada, tanda - mengosongkannya. Sebelum disimpan, NILAPOR menyebut berapa siswa yang berubah dan isian mana yang dilewati karena salah.
+
 ## 0.1.0 (13 Desember 2026)
 
 ### Logo dan tampilan
