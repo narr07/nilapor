@@ -14,6 +14,8 @@
 	const rilis = uraiChangelog(changelogMd);
 	const terbaru = rilis[0];
 	const belumRilis = computed(() => !terbaru || /belum/i.test(terbaru.keterangan ?? ""));
+	// Tautan langsung ke installer NSIS di rilis versi ini (nama berkas dari tauri-action).
+	const unduhExe = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR_${terbaru?.versi}_x64-setup.exe`);
 </script>
 
 <template>
@@ -36,14 +38,23 @@
 					</p>
 				</div>
 				<div class="flex shrink-0 flex-wrap items-center gap-3">
-					<UButton
-						v-if="!belumRilis"
-						label="Unduh Installer Windows"
-						icon="i-lucide-download"
-						size="lg"
-						:to="`${RILIS_GITHUB}/latest`"
-						target="_blank"
-					/>
+					<template v-if="!belumRilis">
+						<UButton
+							:label="`Unduh NILAPOR v${terbaru?.versi} (.exe)`"
+							icon="i-lucide-download"
+							size="lg"
+							:to="unduhExe"
+						/>
+						<UButton
+							label="Semua berkas di GitHub"
+							icon="i-simple-icons-github"
+							size="lg"
+							color="neutral"
+							variant="ghost"
+							:to="`${RILIS_GITHUB}/tag/v${terbaru?.versi}`"
+							target="_blank"
+						/>
+					</template>
 					<UButton
 						label="Panduan Instalasi"
 						icon="i-lucide-book-open"
