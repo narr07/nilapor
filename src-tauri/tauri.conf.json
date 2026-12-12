@@ -1,0 +1,53 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "NILAPOR",
+	"version": "0.1.0",
+	"identifier": "com.narr07.nilapor",
+	"build": {
+		"beforeDevCommand": "bun run dev",
+		"devUrl": "http://localhost:3000",
+		"beforeBuildCommand": "bun run generate",
+		"frontendDist": "../.output/public"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "NILAPOR",
+				"width": 1366,
+				"height": 768,
+				"minWidth": 900,
+				"minHeight": 600,
+				"resizable": true,
+				"center": true,
+				"maximized": true
+			}
+		],
+		"security": {
+			"csp": {
+				"default-src": "'self' ipc: http://ipc.localhost",
+				"connect-src": "'self' ipc: http://ipc.localhost",
+				"img-src": "'self' data: blob:",
+				"style-src": "'self' 'unsafe-inline'",
+				"font-src": "'self' data:",
+				"script-src": "'self'"
+			}
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": ["nsis", "msi"],
+		"category": "Education",
+		"publisher": "narr07",
+		"homepage": "https://github.com/narr07/nilapor",
+		"shortDescription": "Rapor SD terhubung ke Dapodik",
+		"longDescription": "NILAPOR - Rapor SD Kurikulum Merdeka yang berjalan di laptop sekolah dan terhubung ke Web Service Dapodik.",
+		"icon": [
+			"icons/32x32.png",
+			"icons/128x128.png",
+			"icons/128x128@2x.png",
+			"icons/icon.icns",
+			"icons/icon.ico"
+		]
+	}
+}

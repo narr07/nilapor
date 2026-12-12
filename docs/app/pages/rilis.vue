@@ -1,0 +1,99 @@
+<script setup lang="ts">
+	// Catatan rilis diambil langsung dari CHANGELOG.md aplikasi, jadi situs dan aplikasi selalu sama isinya.
+	import changelogMd from "../../../CHANGELOG.md?raw";
+
+	const RILIS_GITHUB = "https://github.com/narr07/nilapor/releases";
+
+	useSeoMeta({
+		title: "Unduh NILAPOR dan Catatan Perubahan",
+		description: "Unduh installer Windows NILAPOR, aplikasi nilai dan rapor SD yang terhubung ke Web Service Dapodik, serta catatan perubahan setiap versi.",
+		ogTitle: "Unduh NILAPOR dan Catatan Perubahan",
+		ogDescription: "Unduh installer Windows NILAPOR, aplikasi nilai dan rapor SD yang terhubung ke Web Service Dapodik, serta catatan perubahan setiap versi."
+	});
+
+	const rilis = uraiChangelog(changelogMd);
+	const terbaru = rilis[0];
+	const belumRilis = computed(() => !terbaru || /belum/i.test(terbaru.keterangan ?? ""));
+</script>
+
+<template>
+	<UContainer class="space-y-12 py-10">
+		<UCard class="border-primary/30 bg-elevated/40">
+			<div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+				<div class="max-w-2xl space-y-2">
+					<UBadge :color="belumRilis ? 'warning' : 'success'" variant="subtle" size="sm">
+						{{ belumRilis ? `Versi ${terbaru?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${terbaru?.versi}` }}
+					</UBadge>
+					<h1 class="text-2xl font-bold text-highlighted sm:text-3xl">
+						Unduh NILAPOR untuk Windows
+					</h1>
+					<p class="text-sm text-muted sm:text-base">
+						Pasang NILAPOR di laptop admin sekolah, sebaiknya laptop yang sama dengan Dapodik. Guru bisa memakai
+						laptop sendiri dan menarik data kelasnya dari laptop admin.
+					</p>
+					<p v-if="belumRilis" class="text-sm text-muted">
+						Installer belum diterbitkan. Setelah rilis pertama, berkasnya tersedia di halaman ini dan di GitHub Releases.
+					</p>
+				</div>
+				<div class="flex shrink-0 flex-wrap items-center gap-3">
+					<UButton
+						v-if="!belumRilis"
+						label="Unduh Installer Windows"
+						icon="i-lucide-download"
+						size="lg"
+						:to="`${RILIS_GITHUB}/latest`"
+						target="_blank"
+					/>
+					<UButton
+						label="Panduan Instalasi"
+						icon="i-lucide-book-open"
+						size="lg"
+						color="neutral"
+						variant="outline"
+						to="/memulai/instalasi"
+					/>
+				</div>
+			</div>
+		</UCard>
+
+		<section class="space-y-6">
+			<div>
+				<h2 class="text-xl font-bold text-highlighted">
+					Catatan perubahan
+				</h2>
+				<p class="text-sm text-muted">
+					Isinya sama dengan menu Tentang → Changelog di aplikasi.
+				</p>
+			</div>
+			<UChangelogVersions>
+				<UChangelogVersion
+					v-for="(r, i) in rilis"
+					:key="r.versi"
+					:title="`Versi ${r.versi}`"
+					:description="r.keterangan"
+					:badge="{ label: `v${r.versi}`, color: i === 0 ? 'success' : 'primary', variant: 'subtle' }"
+				>
+					<template #body>
+						<div class="space-y-5">
+							<section v-for="(b, j) in r.bagian" :key="j">
+								<h3 v-if="b.judul" class="mb-2 text-sm font-semibold text-highlighted">
+									{{ b.judul }}
+								</h3>
+								<ul class="space-y-2.5 text-sm">
+									<li
+										v-for="(p, k) in b.butir"
+										:key="k"
+										class="flex items-start gap-2.5"
+									>
+										<UIcon name="i-lucide-circle-check" class="mt-0.5 size-4 shrink-0 text-primary" />
+										<span class="leading-relaxed text-toned">{{ p }}</span>
+									</li>
+								</ul>
+							</section>
+						</div>
+					</template>
+				</UChangelogVersion>
+			</UChangelogVersions>
+		</section>
+	</UContainer>
+</template>

@@ -1,0 +1,31 @@
+[package]
+name = "nilapor"
+version = "0.1.0"
+description = "NILAPOR - Rapor SD Kurikulum Merdeka, terhubung ke Web Service Dapodik"
+authors = ["narr07"]
+license = "MIT"
+repository = "https://github.com/narr07/nilapor"
+edition = "2021"
+
+[lib]
+name = "nilapor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.5.3", features = [] }
+
+[dependencies]
+tauri = { version = "=2.9.5", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "process", "io-util", "sync", "time"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+reqwest = { version = "0.12", features = ["json"] }
+bcrypt = "0.17"
+
+# bcrypt sangat lambat tanpa optimasi; login di build dev terasa macet tanpa ini.
+[profile.dev.package.bcrypt]
+opt-level = 3
+[profile.dev.package.blowfish]
+opt-level = 3

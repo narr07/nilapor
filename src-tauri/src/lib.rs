@@ -1,0 +1,50 @@
+mod cmds;
+mod dapodik;
+mod db;
+mod sesi;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+	tauri::Builder::default()
+		.setup(|app| {
+			let dir = dapodik::data_dir(app.handle())?;
+			std::fs::create_dir_all(&dir)?;
+			tauri::Manager::manage(app, db::open(&dir));
+			tauri::Manager::manage(app, sesi::SesiState::default());
+			Ok(())
+		})
+		.invoke_handler(tauri::generate_handler![
+			dapodik::dapodik_request,
+			dapodik::save_sample,
+			dapodik::open_samples_dir,
+			cmds::db_query,
+			cmds::db_execute,
+			cmds::db_batch,
+			cmds::auth_login,
+			cmds::auth_logout,
+			cmds::auth_change_password,
+			cmds::auth_reset_password,
+			cmds::user_set_password,
+			cmds::users_create,
+			cmds::db_backup,
+			cmds::db_backup_list,
+			cmds::db_restore,
+			cmds::open_data_dir,
+			cmds::reveal_file,
+			cmds::http_post_json,
+			cmds::guru_set_local_user,
+			cmds::users_set_password,
+			cmds::save_to_downloads,
+			cmds::buka_tautan,
+			sesi::sesi_buka,
+			sesi::sesi_tutup,
+			sesi::sesi_status
+		])
+		.build(tauri::generate_context!())
+		.expect("gagal menjalankan NILAPOR")
+		.run(|app, event| {
+			if let tauri::RunEvent::Exit = event {
+				sesi::tutup(app);
+			}
+		});
+}

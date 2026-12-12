@@ -1,0 +1,24 @@
+# Nuxt
+.output
+.data
+.nuxt
+.nitro
+.cache
+dist
+node_modules
+
+# Tauri
+src-tauri/target
+src-tauri/gen/schemas
+
+# Log & lokal
+logs
+*.log
+.DS_Store
+.idea
+.env
+.env.*
+!.env.example
+
+# graft
+/graft/

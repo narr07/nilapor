@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+@import "@fontsource-variable/tiktok-sans";
+
+@source "../../../content/**/*";
+
+@theme static {
+	--container-8xl: 90rem;
+	--font-sans: "TikTok Sans Variable", sans-serif;
+}
+
+:root {
+	--ui-container: var(--container-8xl);
+}
+
+/* Kode sebaris yang panjang, seperti path folder, boleh dipatah supaya halaman tidak melebar di HP. */
+:not(pre) > code {
+	overflow-wrap: anywhere;
+}
