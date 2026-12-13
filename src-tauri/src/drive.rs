@@ -381,7 +381,8 @@ fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str, tol
 	Ok((isi, ikut))
 }
 
-// Password yang mudah ditebak (bawaan "guru", angka urut, sama dengan username).
+// Password yang mudah ditebak: pilihan "guru sederhana", password bawaan guru (tercantum di panduan
+// e-Rapor, jadi diketahui umum), angka urut, atau sama dengan username.
 fn password_lemah(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, String> {
 	let akun = db::query(conn, "SELECT username, nama, password_hash FROM users WHERE level = 'guru' AND aktif = 1 AND ptk_id IS NOT NULL", &[])?;
 	Ok(akun
@@ -389,7 +390,7 @@ fn password_lemah(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, 
 		.filter_map(|a| {
 			let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
 			let (u, n, h) = (s("username"), s("nama"), s("password_hash"));
-			["guru", "12345678", "123456", "password", u.as_str()].iter().any(|p| db::verify_password(p, &h)).then_some((u, n))
+			["guru", "@dikdasmen123456*", "12345678", "123456", "password", u.as_str()].iter().any(|p| db::verify_password(p, &h)).then_some((u, n))
 		})
 		.collect())
 }
