@@ -345,7 +345,7 @@ fn simpan_downloads(app: &AppHandle, nama: &str, bytes: &[u8], timpa: bool) -> R
 
 // Isi paket (sebelum dibungkus Kode Paket) + daftar (nama, username, hash) guru yang ikut.
 type AkunPaket = Vec<(String, String, String)>;
-fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str, tolak: &[String]) -> Result<(Value, AkunPaket), String> {
+fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str) -> Result<(Value, AkunPaket), String> {
 	let sem = sesi::semester_aktif(conn).ok_or("Susun pembelajaran rapor dulu sebelum membuat paket")?;
 	let (sekolah_id, sekolah): (String, String) = conn
 		.query_row("SELECT sekolah_id, nama FROM sekolah LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -361,10 +361,6 @@ fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str, tol
 			lewati.push(format!("{nama} (belum punya password)"));
 			continue;
 		};
-		if tolak.contains(&username) {
-			lewati.push(format!("{nama} (password mudah ditebak)"));
-			continue;
-		}
 		let paket = sesi::build_paket(conn, &ptk_id, &sem)?;
 		let isi_guru = json!({ "guru": { "nama": nama, "username": username, "ptkId": ptk_id }, "paket": paket });
 		guru.push(json!({ "username": username, "bsalt": &hash[..29], "data": B64.encode(segel(&k, &format!("paket|{username}"), &kemas(&isi_guru))) }));
@@ -406,10 +402,9 @@ pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String)
 		let dibuat = sesi::now();
 		let state = app2.state::<db::Db>();
 		let conn = state.lock().unwrap();
+		// Password lemah hanya diingatkan, guru tetap ikut paket (keputusan sekolah).
 		let lemah = password_lemah(&conn)?;
-		// Tanpa Kode Paket, password guru jadi satu-satunya kunci data siswanya: password lemah tidak ikut.
-		let tolak: Vec<String> = if pakai_kode { Vec::new() } else { lemah.iter().map(|(u, _)| u.clone()).collect() };
-		let (isi, ikut) = susun_paket(&conn, &dibuat, &kiriman_url, &tolak)?;
+		let (isi, ikut) = susun_paket(&conn, &dibuat, &kiriman_url)?;
 		drop(conn);
 		let bytes = bungkus(&kode, "paket", &dibuat, &isi);
 		let path = simpan_downloads(&app2, NAMA_PAKET, &bytes, true)?;
@@ -417,7 +412,7 @@ pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String)
 			"path": path,
 			"guru": ikut.len(),
 			"lewati": isi["lewati"],
-			"lemah": if pakai_kode { lemah.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>() } else { Vec::new() },
+			"lemah": lemah.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>(),
 			"pakaiKode": pakai_kode,
 			"dibuat": dibuat,
 			"ukuran": bytes.len(),
@@ -763,7 +758,7 @@ mod tests {
 		conn.execute("UPDATE users SET password_hash = ?1 WHERE username = ?2", [bcrypt::hash("Uji-Drive-2026", 4).unwrap(), username.clone()]).unwrap();
 
 		let kode = "ABCD-EFGH-JKLM";
-		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji", &[]).unwrap();
+		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji").unwrap();
 		assert!(ikut.iter().any(|(_, u, _)| *u == username));
 		let paket = baca_berkas(&bungkus(kode, "paket", "2026-12-13 21:00:00", &isi)).unwrap();
 

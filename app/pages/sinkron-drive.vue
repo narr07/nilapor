@@ -320,7 +320,7 @@
 							variant="subtle"
 							icon="lucide:shield-alert"
 							:title="`${paket.lemah.length} guru masih memakai password yang mudah ditebak`"
-							:description="`${paket.lemah.join(', ')}. Ganti password mereka di menu Pengguna lalu buat paket ulang, supaya isi paket tidak bisa dibuka dengan coba-coba.`"
+							:description="`${paket.lemah.join(', ')}. Mereka tetap ikut paket. ${paket.pakaiKode ? 'Data mereka aman selama Kode Paket tidak tersebar.' : 'Siapa pun yang punya link folder dan menebak password itu bisa membuka data kelas mereka; nyalakan Kode Paket atau ganti password di menu Pengguna kalau ingin lebih aman.'}`"
 						/>
 						<UAlert
 							v-if="paket.lewati.length"
@@ -328,7 +328,7 @@
 							variant="subtle"
 							icon="lucide:user-x"
 							:title="`${paket.lewati.length} guru tidak ikut paket`"
-							:description="`${paket.lewati.join(', ')}.${paket.pakaiKode ? '' : ' Tanpa Kode Paket, password guru jadi satu-satunya kunci data siswanya, jadi password yang mudah ditebak (mis. guru) tidak dimasukkan. Ganti password mereka di menu Pengguna, lalu buat paket ulang.'}`"
+							:description="`${paket.lewati.join(', ')}.`"
 						/>
 					</template>
 				</div>
