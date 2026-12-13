@@ -161,47 +161,33 @@
 	}
 	const klik = (s: Siswa, d: string) => setCapaian(s, d, NEXT[capaianOf(s, d) ?? 0]);
 
-	// Klik judul kolom: semua siswa ikut nilai berikutnya dari siswa pertama.
-	function klikKolom(d: string) {
-		const pertama = siswa.value[0];
-		if (!pertama)
-			return;
-		const v = NEXT[capaianOf(pertama, d) ?? 0];
-		siswa.value.forEach(s => setCapaian(s, d, v));
-	}
-
-	// Isi cepat satu kegiatan: semua siswa × semua kolom. hanyaKosong = yang sudah dinilai tidak diubah.
-	async function isiSemua(v: number | undefined, hanyaKosong = false) {
-		const cols = kolom.value;
-		const terisi = siswa.value.reduce((n, s) => n + cols.filter(c => capaianOf(s, c.kunci)).length, 0);
-		const label = CAPAIAN.find(c => c.value === v)?.label;
+	// Menu di judul kolom: isi satu dimensi/subdimensi untuk semua siswa sekaligus.
+	// hanyaKosong = siswa yang sudah dinilai di kolom itu tidak diubah.
+	async function isiKolom(c: KolomKoku, v: number | undefined, hanyaKosong = false) {
+		const terisi = siswa.value.filter(s => capaianOf(s, c.kunci)).length;
+		const label = CAPAIAN.find(x => x.value === v)?.label;
 		if (!hanyaKosong && terisi) {
 			const ok = await swal.confirm(
-				v ? `Isi semua dengan "${label}"?` : "Kosongkan semua capaian?",
-				`${terisi} capaian yang sudah diisi di kegiatan "${keg.value?.nama}" akan ${v ? "ditimpa" : "dihapus"}. Gunakan "Isi yang kosong saja" kalau ingin mempertahankannya.`,
-				v ? "Timpa Semua" : "Kosongkan"
+				v ? `Isi kolom ${c.label} dengan "${label}"?` : `Kosongkan kolom ${c.label}?`,
+				`${terisi} siswa yang sudah dinilai di kolom ini akan ${v ? "ditimpa" : "dihapus"} capaiannya. Pilih "Isi yang kosong saja" kalau ingin mempertahankannya.`,
+				v ? "Timpa" : "Kosongkan"
 			);
 			if (!ok)
 				return;
 		}
-		let n = 0;
-		for (const s of siswa.value) {
-			for (const c of cols) {
-				if (hanyaKosong && capaianOf(s, c.kunci))
-					continue;
-				setCapaian(s, c.kunci, v);
-				n++;
-			}
-		}
-		toast.add({ title: v ? `${n} capaian diisi "${label}"` : "Capaian dikosongkan", description: "Ubah siswa tertentu dengan mengeklik tombolnya.", color: "success" });
+		const target = siswa.value.filter(s => !hanyaKosong || !capaianOf(s, c.kunci));
+		target.forEach(s => setCapaian(s, c.kunci, v));
+		if (v)
+			toast.add({ title: `${target.length} siswa diisi "${label}" di ${c.label}`, description: "Ubah siswa tertentu dengan mengeklik tombolnya.", color: "success" });
 	}
-	const menuIsiCepat = computed(() => [
-		[{ type: "label" as const, label: "Semua siswa, semua dimensi" },
-			...CAPAIAN.map(c => ({ label: c.label, icon: "lucide:check-check", onSelect: () => isiSemua(c.value) }))],
+	const IKON_CAPAIAN: Record<number, string> = { 1: "lucide:sprout", 2: "lucide:thumbs-up", 3: "lucide:star" };
+	const menuKolom = (c: KolomKoku) => [
+		[{ type: "label" as const, label: `${c.judul}: semua siswa` },
+			...CAPAIAN.map(x => ({ label: x.label, icon: IKON_CAPAIAN[x.value], color: x.warna, onSelect: () => isiKolom(c, x.value) }))],
 		[{ type: "label" as const, label: "Isi yang kosong saja" },
-			...CAPAIAN.map(c => ({ label: c.label, icon: "lucide:square-dashed", onSelect: () => isiSemua(c.value, true) }))],
-		[{ label: "Kosongkan semua", icon: "lucide:eraser", color: "error" as const, onSelect: () => isiSemua(undefined) }]
-	]);
+			...CAPAIAN.map(x => ({ label: x.label, icon: IKON_CAPAIAN[x.value], color: x.warna, onSelect: () => isiKolom(c, x.value, true) }))],
+		[{ label: "Kosongkan kolom ini", icon: "lucide:eraser", color: "error" as const, onSelect: () => isiKolom(c, undefined) }]
+	];
 
 	function setDeskripsi(s: Siswa, teks: string) {
 		s.deskripsi = teks.slice(0, DESKRIPSI_KOKU_MAX);
@@ -354,15 +340,6 @@
 						:items="tabs"
 						:content="false" />
 					<div class="ms-auto flex gap-2">
-						<UDropdownMenu :items="menuIsiCepat" :content="{ align: 'end' }">
-							<UButton
-								size="sm"
-								icon="lucide:zap"
-								trailing-icon="lucide:chevron-down"
-								:disabled="!siswa.length">
-								Isi cepat
-							</UButton>
-						</UDropdownMenu>
 						<UButton
 							size="sm"
 							variant="subtle"
@@ -408,11 +385,17 @@
 									Nama
 								</th>
 								<th v-for="c in kolom" :key="c.kunci" class="w-24 p-1 text-center">
-									<UTooltip :text="`${c.judul} — klik untuk mengisi satu kelas`">
-										<button type="button" class="line-clamp-2 max-w-28 cursor-pointer rounded px-1.5 py-0.5 font-semibold hover:bg-elevated" @click="klikKolom(c.kunci)">
+									<UDropdownMenu :items="menuKolom(c)" :content="{ align: 'center' }">
+										<UButton
+											size="xs"
+											variant="ghost"
+											color="neutral"
+											trailing-icon="lucide:chevron-down"
+											:title="`${c.judul} — klik untuk mengisi semua siswa`"
+											:ui="{ base: 'max-w-28 font-semibold', label: 'line-clamp-2 whitespace-normal text-left' }">
 											{{ c.label }}
-										</button>
-									</UTooltip>
+										</UButton>
+									</UDropdownMenu>
 								</th>
 								<th class="min-w-96 p-2 text-left">
 									Deskripsi di rapor
@@ -458,7 +441,7 @@
 					</table>
 				</div>
 				<p class="text-xs text-muted">
-					Klik kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi satu kolom sekaligus, atau tombol Isi cepat untuk semua dimensi sekaligus. Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
+					Klik kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi semua siswa di kolom itu (Berkembang, Cakap, Mahir, atau yang kosong saja). Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
 					Deskripsi kosong = kalimat otomatis (tulisan abu-abu) dari semua kegiatan; tulis sendiri kalau ingin mengubahnya.
 				</p>
 			</template>

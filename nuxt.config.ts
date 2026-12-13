@@ -71,6 +71,13 @@ export default defineNuxtConfig({
 			// Ikon menu di app/utils/menu.ts tidak tertangkap pemindai (bukan di template).
 			icons: [
 				"lucide:arrow-left-right",
+				// Ikon di dalam <script> (menu dropdown) juga tidak tertangkap pemindai.
+				"lucide:chevron-down",
+				"lucide:eraser",
+				"lucide:lightbulb",
+				"lucide:sprout",
+				"lucide:star",
+				"lucide:thumbs-up",
 				"lucide:camera",
 				"lucide:graduation-cap",
 				"lucide:hard-drive",
