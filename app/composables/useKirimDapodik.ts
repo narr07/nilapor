@@ -45,15 +45,19 @@ export interface HasilKirimNilai {
 	warnings: string[]
 }
 
-const KIRIM_SEKALIGUS = 4;
-
-async function jalankanParalel(tugas: (() => Promise<void>)[], sekaligus: number) {
-	let berikut = 0;
-	const pekerja = async () => {
-		while (berikut < tugas.length)
-			await tugas[berikut++]!();
-	};
-	await Promise.all(Array.from({ length: Math.min(sekaligus, tugas.length) }, pekerja));
+// Nilai dikirim satu per satu: Dapodik di laptop sekolah (Apache + PHP) gagal kalau menerima
+// beberapa kiriman sekaligus (diuji 13 Des 2026). Gangguan sementara (HTTP 5xx / balasan bukan
+// JSON) dicoba sekali lagi setelah jeda singkat.
+async function postDenganUlang(...args: Parameters<typeof dapodikPost>) {
+	try {
+		return await dapodikPost(...args);
+	}
+	catch (e) {
+		if (!(e instanceof DapodikError) || !e.sementara)
+			throw e;
+		await new Promise(r => setTimeout(r, 1500));
+		return await dapodikPost(...args);
+	}
 }
 
 function updaterDapodik(matev: DapodikMatev[], pengguna: DapodikPengguna[]) {
@@ -433,7 +437,7 @@ export function useKirimDapodik() {
 
 				antrian.push(async () => {
 					try {
-						const res = await dapodikPost(ws, "postNilai?table=rapor", sem, payload);
+						const res = await postDenganUlang(ws, "postNilai?table=rapor", sem, payload);
 						if (res.success) {
 							if (isUpdate) {
 								hasil.diperbarui++;
@@ -460,9 +464,8 @@ export function useKirimDapodik() {
 			}
 		}
 
-		// Nilai dikirim beberapa sekaligus: jauh lebih cepat dari satu per satu, tapi tidak
-		// sampai membebani server Dapodik di laptop sekolah.
-		await jalankanParalel(antrian, KIRIM_SEKALIGUS);
+		for (const kirim of antrian)
+			await kirim();
 
 		return hasil;
 	}

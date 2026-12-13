@@ -16,7 +16,15 @@ interface RawResponse {
 	body: string
 }
 
-export class DapodikError extends Error {}
+export class DapodikError extends Error {
+	// true = gangguan sementara di server Dapodik (HTTP 5xx / balasan bukan JSON): layak dicoba lagi.
+	constructor(message: string, readonly sementara = false) {
+		super(message);
+	}
+}
+
+// Potongan balasan Dapodik yang bukan JSON (biasanya halaman error PHP), tanpa tag HTML.
+const potongan = (body: string) => body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
 
 // Satu request ke Web Service Dapodik → rows (selalu array). Status asli diambil dari body
 // (Dapodik menyelipkan "HTTP/1.0 403 ..." di awal body), pesan errornya dari field "message".
@@ -85,10 +93,13 @@ export async function dapodikPost(
 		json = JSON.parse(body);
 	}
 	catch {
-		throw new DapodikError(status === 404 ? `Endpoint ${endpoint} tidak tersedia di Dapodik ini` : `Response ${endpoint} bukan JSON (HTTP ${status})`);
+		if (status === 404)
+			throw new DapodikError(`Endpoint ${endpoint} tidak tersedia di Dapodik ini`);
+		const isi = potongan(body);
+		throw new DapodikError(`Dapodik membalas bukan JSON (HTTP ${status})${isi ? `: ${isi}` : ""}`, true);
 	}
 	if (status >= 300)
-		throw new DapodikError(json?.message || explainStatus(status));
+		throw new DapodikError(json?.message || explainStatus(status), status >= 500);
 	return { success: json?.success !== false, message: String(json?.message ?? "") };
 }
 
