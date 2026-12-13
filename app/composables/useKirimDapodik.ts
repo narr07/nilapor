@@ -1,4 +1,5 @@
 import { deskripsiCapaian, semesterKe, KODE_GURU_KELAS } from "~/utils/kurikulum";
+import { pilihUpdater, type DapodikPengguna } from "~/utils/updaterDapodik";
 import { DapodikError, dapodikGet, dapodikPost, useDapodikSync } from "./useDapodikSync";
 
 export interface DapodikMatev {
@@ -44,11 +45,13 @@ export interface HasilKirimNilai {
 	warnings: string[]
 }
 
-function acuanUpdater(matev: DapodikMatev[]): string {
-	const id = matev.find(m => m.updater_id)?.updater_id;
-	if (!id)
-		throw new DapodikError("Dapodik belum punya mata evaluasi rapor untuk semester ini, jadi akun pengubah (updater_id) tidak bisa ditentukan. Buat satu mata evaluasi lewat Dapodik dulu, lalu coba lagi.");
-	return id;
+function updaterDapodik(matev: DapodikMatev[], pengguna: DapodikPengguna[]) {
+	try {
+		return pilihUpdater(matev, pengguna);
+	}
+	catch (e) {
+		throw new DapodikError(pesanError(e));
+	}
 }
 
 export function useKirimDapodik() {
@@ -78,9 +81,12 @@ export function useKirimDapodik() {
 		const existingMatev = await ambilMatevDapodik();
 		const rombelMatev = existingMatev.filter(m => m.rombongan_belajar_id === rombelId);
 
-		// updater_id = akun Dapodik yang tercatat mengubah data. Diambil dari mata evaluasi yang sudah
-		// ada di Dapodik; kalau tidak ada sama sekali, berhenti daripada mengirim atas nama akun asal.
-		const updaterId = acuanUpdater(existingMatev);
+		// updater_id: lihat pilihUpdater. getPengguna hanya diminta kalau belum ada mata evaluasi.
+		const pengguna = existingMatev.some(m => m.updater_id)
+			? []
+			: (await dapodikGet(ws, "getPengguna", sem)) as DapodikPengguna[];
+		const updater = updaterDapodik(existingMatev, Array.isArray(pengguna) ? pengguna : []);
+		const updaterId = updater.id;
 
 		// Ambil referensi pembelajaran Dapodik untuk rombel ini dari database lokal
 		const pembRows = await db.query<{ pembelajaran_id: string, mata_pelajaran_id: string }>(
@@ -114,6 +120,8 @@ export function useKirimDapodik() {
 			rincian: [],
 			warnings: []
 		};
+		if (updater.akun)
+			hasil.warnings.push(`Semester ini belum ada mata evaluasi, jadi mata evaluasi baru dicatat atas nama akun Dapodik "${updater.akun}" (Operator Sekolah).`);
 
 		const nowStr = new Date().toLocaleString("sv-SE");
 
@@ -246,7 +254,7 @@ export function useKirimDapodik() {
 			return hasil;
 		}
 
-		const defaultUpdaterId = acuanUpdater(allMatev);
+		const defaultUpdaterId = updaterDapodik(allMatev, []).id;
 
 		// Ambil semua TP untuk konversi ID ke deskripsi teks
 		const tpRows = await db.query<{ id: number, deskripsi: string }>("SELECT id, deskripsi FROM tujuan_pembelajaran");
