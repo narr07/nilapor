@@ -135,9 +135,17 @@ export function useGuruSync() {
 			{ sql: `DELETE FROM nilai_kokurikuler WHERE kegiatan_id IN (SELECT id FROM kokurikuler_kegiatan WHERE semester_id = ? AND id NOT IN (${kegIds.map(() => "?").join(",") || "NULL"}))`, params: [sem, ...kegIds] },
 			{ sql: `DELETE FROM kokurikuler_kegiatan WHERE semester_id = ? AND id NOT IN (${kegIds.map(() => "?").join(",") || "NULL"})`, params: [sem, ...kegIds] }
 		];
+		// TP admin yang sedang disunting guru dan belum sampai ke admin tidak ditimpa teks lama.
+		// Kalau teks admin sudah sama (suntingan diterima), TP kembali jadi TP admin biasa.
+		const tunda = new Map((await db.query<{ uid: string, deskripsi: string }>(
+			"SELECT uid, deskripsi FROM tujuan_pembelajaran WHERE sumber = 'admin-ubah'"
+		)).map(t => [t.uid, t.deskripsi]));
 		for (const table of Object.keys(KOLOM)) {
-			for (const row of paket[table] ?? [])
+			for (const row of paket[table] ?? []) {
+				if (table === "tujuan_pembelajaran" && tunda.has(row.uid) && tunda.get(row.uid) !== row.deskripsi)
+					continue;
 				st.push(upsert(table, row));
+			}
 		}
 		await db.batch(st);
 
@@ -225,14 +233,16 @@ export function useGuruSync() {
 			ids
 		);
 		// TP yang dipakai nilai + semua TP buatan guru untuk mapel/kelas ini (ikut masuk bank TP admin).
-		const tp = await db.query(
-			`SELECT DISTINCT t.uid, t.kode_mapel, t.tingkat, t.semester, t.deskripsi, t.urutan FROM tujuan_pembelajaran t
+		const tpRows = await db.query<{ uid: string, diubah: number }>(
+			`SELECT DISTINCT t.uid, t.kode_mapel, t.tingkat, t.semester, t.deskripsi, t.urutan, t.sumber = 'admin-ubah' AS diubah FROM tujuan_pembelajaran t
 			WHERE t.id IN (SELECT j.value FROM nilai_rapor n, json_each(n.tp_optimal) j WHERE n.pembelajaran_rapor_id IN (${ph})
 				UNION SELECT j.value FROM nilai_rapor n, json_each(n.tp_perlu) j WHERE n.pembelajaran_rapor_id IN (${ph}))
-			OR (t.sumber = 'guru' AND EXISTS (SELECT 1 FROM pembelajaran_rapor pr JOIN rombel r USING (rombongan_belajar_id)
+			OR (t.sumber IN ('guru', 'admin-ubah') AND EXISTS (SELECT 1 FROM pembelajaran_rapor pr JOIN rombel r USING (rombongan_belajar_id)
 				WHERE pr.id IN (${ph}) AND pr.kode_mapel = t.kode_mapel AND CAST(r.tingkat AS INTEGER) = t.tingkat))`,
 			[...ids, ...ids, ...ids]
 		);
+		// TP admin yang disunting guru (sumber lokal 'admin-ubah') ikut mengubah teks di admin.
+		const tp = tpRows.map(t => ({ ...t, diubah: !!t.diubah }));
 
 		const isi = {
 			semester_id: input.semesterId,
@@ -252,6 +262,10 @@ export function useGuruSync() {
 			timeoutSecs: 90
 		});
 		await db.execute(`UPDATE pembelajaran_rapor SET terkunci = 1, dikirim_at = ? WHERE id IN (${ph})`, [res.waktu, ...ids]);
+		// Suntingan TP admin sudah diterima admin → kembali tercatat sebagai TP admin.
+		const diubah = tp.filter(t => t.diubah).map(t => t.uid);
+		if (diubah.length)
+			await db.execute(`UPDATE tujuan_pembelajaran SET sumber = 'admin' WHERE sumber = 'admin-ubah' AND uid IN (${diubah.map(() => "?").join(",")})`, diubah);
 		return { ...res, file: undefined as string | undefined, folder: undefined as string | undefined, terunggah: false, galatUnggah: "" };
 	}
 

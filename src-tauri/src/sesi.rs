@@ -488,6 +488,9 @@ struct TpIn {
 	semester: i64,
 	deskripsi: String,
 	urutan: i64,
+	// TP dari admin yang teksnya disunting guru di laptopnya.
+	#[serde(default)]
+	diubah: bool,
 }
 
 #[derive(Deserialize)]
@@ -562,7 +565,18 @@ pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: 
 		rombel_of.insert(*id, (rombel, label));
 	}
 
-	// 2. TP: buatan guru disimpan/diperbarui; TP buatan admin tidak diubah.
+	// 2. TP: buatan guru disimpan/diperbarui. TP dari admin hanya diubah teksnya kalau guru ini
+	// memang pengampu mapel itu di tingkat itu (ikut pembelajaran yang dikirim).
+	let mut mapel_tingkat: HashSet<(String, i64)> = HashSet::new();
+	for id in &ids {
+		if let Ok(x) = tx.query_row(
+			"SELECT pr.kode_mapel, CAST(r.tingkat AS INTEGER) FROM pembelajaran_rapor pr JOIN rombel r USING (rombongan_belajar_id) WHERE pr.id = ?1",
+			[id],
+			|r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+		) {
+			mapel_tingkat.insert(x);
+		}
+	}
 	for tp in &req.tp {
 		if tp.deskripsi.chars().count() > TP_MAX {
 			return Err(format!("TP \"{}…\" lebih dari {TP_MAX} karakter", tp.deskripsi.chars().take(30).collect::<String>()));
@@ -573,6 +587,10 @@ pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: 
 			rusqlite::params![tp.uid, tp.kode_mapel, tp.tingkat, tp.semester, tp.deskripsi, tp.urutan],
 		)
 		.map_err(e)?;
+		if tp.diubah && mapel_tingkat.contains(&(tp.kode_mapel.clone(), tp.tingkat)) {
+			tx.execute("UPDATE tujuan_pembelajaran SET deskripsi = ?1 WHERE uid = ?2 AND sumber <> 'guru'", rusqlite::params![tp.deskripsi, tp.uid])
+				.map_err(e)?;
+		}
 	}
 	let mut uid_ke_id: HashMap<String, i64> = HashMap::new();
 	let mut id_of = |uid: &str| -> Result<i64, String> {

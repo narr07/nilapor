@@ -16,7 +16,10 @@
 	// Di laptop guru: TP buatan guru ditandai "guru" (ikut terkirim ke admin), TP dari admin hanya-baca.
 	const { isGuruMode, load: loadMode } = useAppMode();
 	const sumberBaru = computed(() => (isGuruMode.value ? "guru" : "admin"));
-	const bisaUbah = (tp: Tp) => !isGuruMode.value || tp.sumber === "guru";
+	// Guru boleh menyunting teks semua TP mapelnya (suntingan TP admin ikut terkirim ke admin),
+	// tetapi hanya boleh menghapus TP buatannya sendiri.
+	const bisaHapus = (tp: Tp) => !isGuruMode.value || tp.sumber === "guru";
+	const dariAdmin = (tp: Tp) => isGuruMode.value && tp.sumber !== "guru";
 	// Penjaga di SQL juga (bukan cuma tombol yang dimatikan): di laptop guru hanya TP buatan guru yang bisa diubah.
 	const jagaSumber = computed(() => (isGuruMode.value ? " AND sumber = 'guru'" : ""));
 
@@ -169,8 +172,6 @@
 	}
 
 	async function simpan(tp: Tp) {
-		if (!bisaUbah(tp))
-			return;
 		const d = rapikan(tp.deskripsi);
 		if (d === asli.get(tp.id)) {
 			tp.deskripsi = d;
@@ -189,10 +190,17 @@
 			return kembalikan(tp);
 		}
 		try {
-			const n = await db.execute(`UPDATE tujuan_pembelajaran SET deskripsi = ? WHERE id = ?${jagaSumber.value}`, [d, tp.id]);
+			const n = await db.execute(
+				isGuruMode.value
+					? "UPDATE tujuan_pembelajaran SET deskripsi = ?, sumber = CASE WHEN sumber = 'admin' THEN 'admin-ubah' ELSE sumber END WHERE id = ?"
+					: "UPDATE tujuan_pembelajaran SET deskripsi = ? WHERE id = ?",
+				[d, tp.id]
+			);
 			if (!n)
-				throw new Error("TP ini tidak bisa diubah dari laptop guru.");
+				throw new Error("TP tidak ditemukan. Muat ulang halaman.");
 			tp.deskripsi = d;
+			if (isGuruMode.value && tp.sumber === "admin")
+				tp.sumber = "admin-ubah";
 			asli.set(tp.id, d);
 		}
 		catch (e) {
@@ -536,7 +544,6 @@
 									:rows="1"
 									autoresize
 									variant="ghost"
-									:disabled="!bisaUbah(tp)"
 									:maxlength="TP_MAX + 20"
 									:color="tp.deskripsi.length > TP_MAX ? 'error' : undefined"
 									:aria-label="`TP${i + 1}`"
@@ -547,29 +554,35 @@
 									{{ tp.deskripsi.length }}/{{ TP_MAX }} karakter
 								</p>
 							</div>
-							<UBadge
-								v-if="isGuruMode && tp.sumber === 'admin'"
-								color="neutral"
-								variant="subtle"
-								size="sm"
-								class="mt-1.5"
-								icon="lucide:lock">
-								dari admin
-							</UBadge>
-							<UBadge
-								v-if="dipakai[tp.id]"
-								variant="subtle"
-								size="sm"
-								class="mt-1.5">
-								{{ dipakai[tp.id] }} nilai
-							</UBadge>
+							<UTooltip
+								v-if="dariAdmin(tp)"
+								:text="tp.sumber === 'admin-ubah'
+									? 'TP dari admin yang Anda ubah. Perubahan ikut terkirim ke admin saat mengirim nilai.'
+									: 'TP dari admin. Boleh diubah teksnya (ikut terkirim ke admin), tetapi tidak bisa dihapus dari laptop guru.'">
+								<UBadge
+									color="neutral"
+									variant="subtle"
+									size="sm"
+									class="mt-1.5"
+									:icon="tp.sumber === 'admin-ubah' ? 'lucide:pencil' : 'lucide:building-2'">
+									{{ tp.sumber === 'admin-ubah' ? "diubah" : "dari admin" }}
+								</UBadge>
+							</UTooltip>
+							<UTooltip v-if="dipakai[tp.id]" :text="`TP ini dicentang di ${dipakai[tp.id]} nilai siswa (tercapai atau perlu bantuan)`">
+								<UBadge
+									variant="subtle"
+									size="sm"
+									class="mt-1.5">
+									{{ dipakai[tp.id] }} nilai
+								</UBadge>
+							</UTooltip>
 							<UButton
 								icon="lucide:trash-2"
 								variant="ghost"
 								color="error"
 								size="xs"
 								class="shrink-0"
-								:disabled="!bisaUbah(tp)"
+								:disabled="!bisaHapus(tp)"
 								:aria-label="`Hapus TP${i + 1}`"
 								@click="hapus(tp)"
 							/>
