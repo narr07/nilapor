@@ -185,8 +185,7 @@
 	function deskripsi(s: SheetSiswa) {
 		const tps = data.value?.tps ?? [];
 		const text = (ids: number[]) => tps.filter(t => ids.includes(t.id)).map(t => t.deskripsi);
-		const d = deskripsiCapaian(text(s.optimal), text(s.perlu));
-		return [d.capai, d.perlu].filter(Boolean).join(" ");
+		return deskripsiCapaian(text(s.optimal), text(s.perlu));
 	}
 
 	// Enter = pindah ke nilai siswa berikutnya, seperti di Excel.

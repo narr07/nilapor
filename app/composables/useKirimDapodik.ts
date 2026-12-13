@@ -365,8 +365,7 @@ export function useKirimDapodik() {
 				try { perIds = JSON.parse(r.tp_perlu || "[]"); } catch {}
 				const optTexts = optIds.map(id => tpMap.get(id)).filter((t): t is string => Boolean(t));
 				const perTexts = perIds.map(id => tpMap.get(id)).filter((t): t is string => Boolean(t));
-				const desc = deskripsiCapaian(optTexts, perTexts);
-				const ketKognitif = [desc.capai, desc.perlu].filter(Boolean).join(" ");
+				const ketKognitif = deskripsiCapaian(optTexts, perTexts);
 
 				const existing = dapodikMap.get(r.anggota_rombel_id);
 

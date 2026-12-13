@@ -75,8 +75,7 @@
 			for (const r of rows) {
 				if (!map.has(r.kode))
 					map.set(r.kode, { kode: r.kode, nama: r.nama, sel: {} });
-				const d = deskripsiCapaian(ambil(r.tp_optimal), ambil(r.tp_perlu));
-				map.get(r.kode)!.sel[r.semester_id] = { nilai: r.nilai, deskripsi: [d.capai, d.perlu].filter(Boolean).join(" "), kelas: r.kelas };
+				map.get(r.kode)!.sel[r.semester_id] = { nilai: r.nilai, deskripsi: deskripsiCapaian(ambil(r.tp_optimal), ambil(r.tp_perlu)), kelas: r.kelas };
 			}
 			semester.value = [...new Set(rows.map(r => r.semester_id))].sort();
 			baris.value = [...map.values()];

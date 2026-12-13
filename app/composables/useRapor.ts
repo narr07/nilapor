@@ -149,8 +149,7 @@ export function useRapor() {
 					mapel: mapel.filter(m => m.kelompok === k).map((m) => {
 						const n = nilaiOf.get(`${m.id}:${s.id}`);
 						const teks = (json?: string) => (JSON.parse(json || "[]") as number[]).map(id => teksTp.get(id)).filter((t): t is string => !!t);
-						const d = deskripsiCapaian(teks(n?.tp_optimal), teks(n?.tp_perlu));
-						const capaian = [d.capai, d.perlu].filter(Boolean).join(" ");
+						const capaian = deskripsiCapaian(teks(n?.tp_optimal), teks(n?.tp_perlu));
 						if (n?.nilai === null || n?.nilai === undefined)
 							kurangNilai.push(`nilai ${m.nama}`);
 						else if (!deskripsiSah(JSON.parse(n.tp_optimal || "[]"), JSON.parse(n.tp_perlu || "[]")))

@@ -63,13 +63,33 @@ export function faseOf(tingkat: number | string | null | undefined): Fase | null
 // 20251 → 1 (ganjil), 20252 → 2 (genap)
 export const semesterKe = (semesterId?: string | null) => (semesterId?.endsWith("2") ? 2 : 1);
 
-// Deskripsi capaian kompetensi dari centang TP, mengikuti pola e-Rapor SD:
-// TP optimal → "Menunjukkan penguasaan yang baik dalam …", TP perlu pendampingan → "Perlu bantuan dalam …".
+// Kata pertama TP yang merupakan nama diri tidak dikecilkan (EYD): nama negara, dasar negara,
+// kitab, bulan, hari, dan sebagainya. Singkatan (IPAS, NKRI) dan kata bercampur huruf besar
+// (Al-Qur'an, al-Fātiḥah) juga dibiarkan.
+const NAMA_DIRI = new Set([
+	"indonesia", "pancasila", "allah", "nabi", "rasul", "rasulullah", "al-qur'an", "alquran", "asmaulhusna",
+	"bhinneka", "nusantara", "jawa", "sunda", "tuhan", "islam", "januari", "februari", "maret", "april", "mei",
+	"juni", "juli", "agustus", "september", "oktober", "november", "desember", "senin", "selasa", "rabu", "kamis",
+	"jumat", "sabtu", "minggu"
+]);
+
+export function hurufKecilAwal(teks: string) {
+	const t = teks.trim();
+	const kata = t.split(/[\s,.;:]/)[0] ?? "";
+	if (!kata || NAMA_DIRI.has(kata.toLowerCase().replace(/[’`]/g, "'")) || /[A-Z].*[A-Z]/.test(kata) || /^[a-z]/.test(kata))
+		return t;
+	return t.charAt(0).toLowerCase() + t.slice(1);
+}
+
+// TP di dalam kalimat: tanpa spasi ganda dan tanda baca di akhir, huruf awal kecil.
+const tpDalamKalimat = (t: string) => hurufKecilAwal(t.replace(/\s+/g, " ").trim().replace(/[\s.,;:]+$/, ""));
+
+// Daftar sesuai EYD: "a dan b", "a, b, dan c".
 function joinTp(list: string[]) {
-	const items = list.map(t => t.trim().replace(/\.$/, ""));
-	if (items.length <= 1)
-		return items[0] ?? "";
-	return `${items.slice(0, -1).join(", ")} dan ${items.at(-1)}`;
+	const items = list.map(tpDalamKalimat).filter(Boolean);
+	if (items.length <= 2)
+		return items.join(" dan ");
+	return `${items.slice(0, -1).join(", ")}, dan ${items.at(-1)}`;
 }
 
 // Aturan sekolah: deskripsi tiap siswa per mapel wajib memuat minimal 1 TP tercapai optimal (✓)
@@ -77,9 +97,15 @@ function joinTp(list: string[]) {
 export const ATURAN_DESKRIPSI = "minimal 1 TP tercapai (✓) dan 1 TP perlu bantuan (!)";
 export const deskripsiSah = (optimal: readonly unknown[], perlu: readonly unknown[]) => optimal.length >= 1 && perlu.length >= 1;
 
-export function deskripsiCapaian(optimal: string[], perlu: string[]): { capai: string, perlu: string } {
-	return {
-		capai: optimal.length ? `Menunjukkan penguasaan yang baik dalam ${joinTp(optimal)}.` : "",
-		perlu: perlu.length ? `Perlu bantuan dalam ${joinTp(perlu)}.` : ""
-	};
+// Deskripsi capaian kompetensi dari centang TP, satu kalimat sesuai EYD:
+// "Menunjukkan penguasaan yang baik dalam a, b, dan c, serta perlu bantuan dalam d."
+// Huruf awal kapital, bagian TP perlu bantuan disambung "serta", diakhiri titik.
+export function deskripsiCapaian(optimal: string[], perlu: string[]): string {
+	const capai = joinTp(optimal);
+	const bantu = joinTp(perlu);
+	if (capai && bantu)
+		return `Menunjukkan penguasaan yang baik dalam ${capai}, serta perlu bantuan dalam ${bantu}.`;
+	if (capai)
+		return `Menunjukkan penguasaan yang baik dalam ${capai}.`;
+	return bantu ? `Perlu bantuan dalam ${bantu}.` : "";
 }

@@ -124,12 +124,12 @@
 	}
 	watch([kode, tingkat, smt], load);
 
-	// Sesuai panduan e-Rapor: tanpa awalan "Peserta didik dapat", diawali huruf kecil.
+	// Sesuai panduan e-Rapor: tanpa awalan "Peserta didik dapat", diawali huruf kecil
+	// (kecuali nama diri seperti Pancasila atau Al-Qur'an), tanpa spasi ganda dan titik di akhir.
 	function rapikan(line: string) {
-		let t = line.trim().replace(/^[-•*\d.)\s]+/, "").replace(/^peserta didik (dapat|mampu)\s+/i, "").replace(/\.$/, "");
-		if (t)
-			t = t.charAt(0).toLowerCase() + t.slice(1);
-		return t;
+		const t = line.trim().replace(/^[-•*\d.)\s]+/, "").replace(/^peserta didik (dapat|mampu)\s+/i, "")
+			.replace(/\s+/g, " ").replace(/[\s.,;]+$/, "");
+		return hurufKecilAwal(t);
 	}
 
 	// Batas 100 karakter sama dengan e-Rapor (supaya deskripsi rapor tidak kepanjangan).

@@ -2,6 +2,7 @@ import * as XLSX from "xlsx";
 
 // Format Excel TP disamakan dengan "Format Import TP" e-Rapor SD (Panduan Gambar 175):
 //   baris 1 : FORMAT IMPORT TP <MAPEL>, JENJANG SD
+//   baris 2 : kode mapel di kolom C
 //   baris 3 : NO | TINGKAT | FASE | SEMESTER | TUJUAN PEMBELAJARAN (Maximal 100 Karakter)
 // Satu sheet = satu mapel. File f_tp_*.xlsx hasil download dari e-Rapor juga bisa langsung di-import.
 
@@ -37,7 +38,7 @@ export function buildTpWorkbook(sheets: TpSheet[]): Uint8Array {
 	for (const s of sheets) {
 		const ws = XLSX.utils.aoa_to_sheet([
 			[`FORMAT IMPORT TP ${s.nama.toUpperCase()}, JENJANG SD`],
-			[],
+			["", "", s.kode],
 			HEADER,
 			...s.rows.map((r, i) => [i + 1, r.tingkat, faseOf(r.tingkat) ?? "", r.semester, r.deskripsi])
 		]);
@@ -50,8 +51,13 @@ export function buildTpWorkbook(sheets: TpSheet[]): Uint8Array {
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
 
-// Mapel per sheet ditentukan dari: judul "FORMAT IMPORT TP <MAPEL>", lalu nama sheet,
-// lalu mapel yang sedang dipilih di layar (fallbackKode) — file e-Rapor nama sheet-nya "Worksheet".
+// Mapel per sheet ditentukan dari (yang pertama cocok):
+//   1. kode mapel di atas tabel (baris 2 kolom C, seperti file e-Rapor);
+//   2. judul "FORMAT IMPORT TP <MAPEL>", lalu nama sheet;
+//   3. cabang seni (Seni Budaya/Rupa/Musik/Tari/Teater) → satu-satunya mapel seni sekolah,
+//      karena sekolah biasanya hanya memakai satu mapel seni dengan nama yang bisa diubah;
+//   4. mapel yang sedang dipilih di layar (fallbackKode), hanya untuk file satu sheet
+//      (file e-Rapor nama sheet-nya "Worksheet"), supaya sheet lain tidak salah masuk.
 export function readTpWorkbook(
 	data: ArrayBuffer,
 	mapel: { kode: string, nama: string, singkat: string }[],
@@ -69,12 +75,19 @@ export function readTpWorkbook(
 			?? mapel.find(m => t.includes(norm(m.nama)))
 			?? mapel.find(m => t.includes(norm(m.singkat)));
 	};
+	const mapelSeni = mapel.filter(m => /\bseni\b/.test(norm(m.nama)));
+	const cariSeni = (teks: string) => (/\bseni\b/.test(norm(teks)) && mapelSeni.length === 1 ? mapelSeni[0] : undefined);
+	const cariKode = (sel: unknown[]) => {
+		const kode = sel.map(c => String(c ?? "").trim().replace(/\.0+$/, "")).filter(c => /^\d{6,}$/.test(c));
+		return mapel.find(m => kode.includes(m.kode));
+	};
 
-	for (const name of wb.SheetNames) {
+	const sheets = wb.SheetNames.map((name) => {
 		const grid = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name]!, { header: 1, blankrows: true, defval: "" });
-		const headerIdx = grid.findIndex(r => r.some(c => norm(c) === "tingkat"));
-		if (headerIdx === -1)
-			continue;
+		return { name, grid, headerIdx: grid.findIndex(r => r.some(c => norm(c) === "tingkat")) };
+	}).filter(s => s.headerIdx !== -1);
+
+	for (const { name, grid, headerIdx } of sheets) {
 		const header = grid[headerIdx]!.map(norm);
 		const col = {
 			no: header.indexOf("no"),
@@ -87,9 +100,11 @@ export function readTpWorkbook(
 			continue;
 		}
 
-		const judul = String(grid.slice(0, headerIdx).flat().find(c => norm(c).startsWith("format import tp")) ?? "");
+		const atas = grid.slice(0, headerIdx).flat();
+		const judul = String(atas.find(c => norm(c).startsWith("format import tp")) ?? "");
 		const dariJudul = judul.replace(/format import tp/i, "").replace(/,?\s*jenjang.*$/i, "");
-		const m = cari(dariJudul) ?? cari(name) ?? mapel.find(x => x.kode === fallbackKode);
+		const m = cariKode(atas) ?? cari(dariJudul) ?? cari(name) ?? cariSeni(dariJudul) ?? cariSeni(name)
+			?? (sheets.length === 1 ? mapel.find(x => x.kode === fallbackKode) : undefined);
 		if (!m) {
 			issues.push({ sheet: name, baris: 1, alasan: `Mata pelajaran "${dariJudul.trim() || name}" tidak dikenal` });
 			continue;
