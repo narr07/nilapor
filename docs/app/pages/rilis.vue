@@ -19,6 +19,20 @@
 	const belumRilis = computed(() => !terbaru);
 	// Tautan langsung ke installer NSIS di rilis versi ini (nama berkas dari tauri-action).
 	const unduhExe = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR_${terbaru?.versi}_x64-setup.exe`);
+
+	// APK Android untuk guru baru ikut dirilis mulai versi ini. Versi sebelumnya tidak punya berkas APK,
+	// jadi tombolnya disembunyikan supaya tidak mengarah ke 404.
+	const APK_SEJAK = [0, 3, 0];
+	const angka = (v?: string) => (v ?? "0").split(".").map(x => Number.parseInt(x, 10) || 0);
+	const minimal = (v: number[], m: number[]) => {
+		for (let i = 0; i < m.length; i++) {
+			if ((v[i] ?? 0) !== m[i])
+				return (v[i] ?? 0) > m[i]!;
+		}
+		return true;
+	};
+	const adaApk = computed(() => !!terbaru && minimal(angka(terbaru.versi), APK_SEJAK));
+	const unduhApk = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR-Guru_${terbaru?.versi}_android.apk`);
 </script>
 
 <template>
@@ -30,11 +44,11 @@
 						{{ belumRilis ? `Versi ${disiapkan?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${terbaru?.versi}` }}
 					</UBadge>
 					<h1 class="text-2xl font-bold text-highlighted sm:text-3xl">
-						Unduh NILAPOR untuk Windows
+						Unduh NILAPOR
 					</h1>
 					<p class="text-sm text-muted sm:text-base">
-						Pasang NILAPOR di laptop admin sekolah, sebaiknya laptop yang sama dengan Dapodik. Guru bisa memakai
-						laptop sendiri dan menarik data kelasnya dari laptop admin.
+						Pasang NILAPOR untuk Windows di laptop admin sekolah, sebaiknya laptop yang sama dengan Dapodik. Guru bisa memakai
+						laptop sendiri atau HP Android, lalu menarik data kelasnya dari admin.
 					</p>
 					<p v-if="belumRilis" class="text-sm text-muted">
 						Installer belum diterbitkan. Setelah rilis pertama, berkasnya tersedia di halaman ini dan di GitHub Releases.
@@ -50,6 +64,14 @@
 							icon="i-lucide-download"
 							size="lg"
 							:to="unduhExe"
+						/>
+						<UButton
+							v-if="adaApk"
+							label="Unduh untuk Android (.apk)"
+							icon="i-lucide-smartphone"
+							size="lg"
+							variant="soft"
+							:to="unduhApk"
 						/>
 						<UButton
 							label="Semua berkas di GitHub"
@@ -68,6 +90,14 @@
 						color="neutral"
 						variant="outline"
 						to="/memulai/instalasi"
+					/>
+					<UButton
+						:label="adaApk ? 'Panduan HP Guru' : 'Versi Android segera hadir'"
+						icon="i-lucide-smartphone"
+						size="lg"
+						color="neutral"
+						variant="ghost"
+						to="/panduan-guru/isi-dari-hp"
 					/>
 				</div>
 			</div>
