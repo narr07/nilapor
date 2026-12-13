@@ -14,6 +14,16 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Kunci tanda tangan APK rilis dibaca dari file .properties di luar repo (storeFile, keyAlias, password).
+// Lokal: set NILAPOR_KEYSTORE_PROPERTIES ke file itu. CI menulis file sementara dari secret GitHub.
+// Tanpa file ini APK rilis tetap terbangun, hanya belum ditandatangani.
+val keystorePropertiesFile = file(System.getenv("NILAPOR_KEYSTORE_PROPERTIES") ?: "../keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     compileSdk = 37
     namespace = "com.narr07.nilapor"
@@ -24,6 +34,16 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("password")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("password")
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,6 +59,9 @@ android {
             }
         }
         getByName("release") {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             optimization {
                enable = true
             }

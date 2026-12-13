@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.3.0 (13 Desember 2026)
+
+### Aplikasi Android untuk guru
+
+- NILAPOR kini tersedia untuk HP Android (64-bit, Android 7 ke atas), khusus guru. Unduh APK-nya di halaman Rilis.
+- Di HP, Input Nilai, Nilai Ekskul, Kelas Saya, dan Kokurikuler tampil sebagai kartu per siswa yang mudah diketuk. Di laptop tetap berupa tabel.
+- Tombol di bagian atas halaman pindah ke baris sendiri saat layar sempit, jadi tidak ada yang terpotong.
+
+### Sinkron lewat Google Drive
+
+- Menu baru Sinkron Drive untuk admin: paket data guru dititipkan di folder Google Drive, jadi laptop admin tidak perlu menyala saat guru menarik data atau mengirim nilai.
+- Cukup satu link folder. Subfolder Paket dan Kiriman dicari sendiri, atau satu folder saja juga bisa.
+- Paket dan kiriman terenkripsi. Bagian setiap guru hanya terbuka dengan password guru itu, dan Kode Paket bisa dinyalakan sebagai pengaman tambahan.
+- Dengan skrip penghubung Apps Script, paket langsung terunggah saat dibuat dan guru cukup menekan Kirim ke Drive.
+- Admin memeriksa kiriman dulu (baru, versi lama, atau sudah masuk), lalu menerapkannya. Riwayatnya tercatat.
+- Di Sinkron ke Admin, guru memilih Sesi Online atau Google Drive.
+
+### Deskripsi dan TP
+
+- Deskripsi capaian menjadi satu kalimat sesuai EYD: huruf awal kapital, koma sebelum "dan", bagian perlu bantuan disambung "serta", diakhiri titik.
+- Deskripsi disusun dari TP utuh sebanyak yang muat dalam batas panjang (bawaan 300 karakter, batas Dapodik). Kalimat tidak pernah terpotong.
+- Cetak Rapor punya pengaturan panjang maksimal deskripsi dan target jumlah lembar, serta peringatan rapor yang melebihi target.
+- Template Excel TP menolak teks lebih dari 100 karakter.
+- Import TP mengenali mapel dari kode di baris 2, nama mapel, atau cabang seni sekolah.
+- Guru boleh mengubah teks TP dari admin. Perubahannya ikut terkirim ke admin bersama nilai.
+
+### Kokurikuler
+
+- 88 contoh kegiatan kokurikuler untuk kelas 1 sampai 6, bisa dipilih saat menambah kegiatan lalu disesuaikan.
+- Capaian bisa diisi untuk semua siswa sekaligus per dimensi lewat menu di judul kolom.
+
+### Kirim ke Dapodik
+
+- Nilai dikirim satu per satu dan gangguan sementara dicoba ulang sekali, karena Dapodik menolak kiriman bersamaan.
+- Kotak hasil menyebut mapel dan siswa yang gagal beserta pesan Dapodik. Kotak proses tidak bisa tertutup saat pengiriman berjalan.
+- Nomor urut mata evaluasi mengikuti urutan mapel di rapor.
+- Mata evaluasi semester baru memakai akun Operator Sekolah dari Dapodik.
+
+### Perbaikan
+
+- Tarik Data lewat Sesi Online di laptop guru kembali berfungsi.
+
 ## 0.2.0 (13 Desember 2026)
 
 ### Isi rapor lewat Excel
