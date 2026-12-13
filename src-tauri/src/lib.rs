@@ -48,7 +48,8 @@ pub fn run() {
 			drive::drive_buat_kiriman,
 			drive::drive_periksa_kiriman,
 			drive::drive_terapkan,
-			drive::drive_buka_folder
+			drive::drive_buka_folder,
+			drive::drive_baca_folder
 		])
 		.build(tauri::generate_context!())
 		.expect("gagal menjalankan NILAPOR")

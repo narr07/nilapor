@@ -58,8 +58,13 @@ fn acak<const N: usize>() -> [u8; N] {
 	b
 }
 
+// Kode Paket opsional. Tanpa kode, lapisan luar memakai kunci tetap (bisa dibuka siapa saja yang
+// punya file), dan data tiap guru hanya dilindungi password guru itu.
+const TANPA_KODE: &str = "NILAPORTANPAKODE";
+
 pub fn normalisasi_kode(kode: &str) -> String {
-	kode.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+	let k: String = kode.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect();
+	if k.is_empty() { TANPA_KODE.into() } else { k }
 }
 
 fn kunci_kode(kode: &str, salt: &[u8]) -> [u8; 32] {
@@ -163,7 +168,13 @@ fn buka_berkas(kode: &str, b: &Berkas) -> Result<Value, String> {
 	let salt = B64.decode(&b.salt).map_err(|_| "File rusak".to_string())?;
 	let data = B64.decode(&b.data).map_err(|_| "File rusak".to_string())?;
 	let key = kunci_kode(kode, &salt);
-	let isi = buka(&key, &aad_luar(&b.jenis, &b.dibuat), &data).ok_or_else(|| "Kode Paket salah, atau file sudah diubah orang lain".to_string())?;
+	let isi = buka(&key, &aad_luar(&b.jenis, &b.dibuat), &data).ok_or_else(|| {
+		if normalisasi_kode(kode) == TANPA_KODE {
+			"File ini dikunci Kode Paket. Minta kodenya ke admin.".to_string()
+		} else {
+			"Kode Paket salah (atau admin tidak memakai kode: kosongkan), atau file sudah diubah orang lain".to_string()
+		}
+	})?;
 	bongkar(&isi)
 }
 
@@ -225,43 +236,88 @@ fn html_teks(s: &str) -> String {
 	s.replace("&amp;", "&").replace("&#39;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
 }
 
-// Daftar file di folder publik lewat tampilan sematan Drive (tanpa API key).
-async fn isi_folder(id: &str) -> Result<Vec<(String, String)>, String> {
+struct Entri {
+	id: String,
+	nama: String,
+	folder: bool,
+}
+
+// Daftar isi folder publik lewat tampilan sematan Drive (tanpa API key).
+async fn isi_folder(id: &str) -> Result<Vec<Entri>, String> {
 	let url = format!("https://drive.google.com/embeddedfolderview?id={id}");
 	let res = klien()?.get(url).send().await.map_err(gagal_jaringan)?;
 	if !res.status().is_success() {
 		return Err("Folder Drive tidak bisa dibuka. Pastikan dibagikan \"Siapa saja yang memiliki link\".".into());
 	}
-	let html = res.text().await.map_err(gagal_jaringan)?;
-	let mut out = Vec::new();
-	let mut rest = html.as_str();
-	while let Some(i) = rest.find("id=\"entry-") {
-		rest = &rest[i + 10..];
-		let Some(fid) = ambil_id(rest) else { continue };
-		let nama = rest
-			.find("flip-entry-title\">")
-			.map(|j| &rest[j + 18..])
-			.and_then(|t| t.find('<').map(|k| html_teks(&t[..k])))
-			.unwrap_or_default();
-		out.push((fid, nama));
-	}
-	Ok(out)
+	Ok(baca_isi_folder(&res.text().await.map_err(gagal_jaringan)?))
 }
 
-// Semua file .nilapor dari sebuah link (file tunggal atau folder).
-async fn unduh_semua(url: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+fn baca_isi_folder(html: &str) -> Vec<Entri> {
+	let mut out = Vec::new();
+	let mut rest = html;
+	while let Some(i) = rest.find("id=\"entry-") {
+		rest = &rest[i + 10..];
+		let Some(id) = ambil_id(rest) else { continue };
+		let potong = rest.find("id=\"entry-").unwrap_or(rest.len());
+		let blok = &rest[..potong];
+		let nama = blok
+			.find("flip-entry-title\">")
+			.map(|j| &blok[j + 18..])
+			.and_then(|t| t.find('<').map(|k| html_teks(&t[..k]).trim().to_string()))
+			.unwrap_or_default();
+		let kecil = nama.to_lowercase();
+		// Subfolder ditautkan ke /folders/; nama tanpa ekstensi juga dianggap folder kalau namanya Paket/Kiriman.
+		let folder = blok.contains("/folders/") || (!kecil.contains('.') && (kecil.contains("paket") || kecil.contains("kiriman")));
+		out.push(Entri { id, nama, folder });
+	}
+	out
+}
+
+fn link_folder(id: &str) -> String {
+	format!("https://drive.google.com/drive/folders/{id}")
+}
+
+// Semua file .nilapor dari sebuah link: file tunggal, atau isi folder ditambah subfolder yang
+// namanya memuat `cari` ("paket"/"kiriman"). Jadi cukup satu link folder induk.
+async fn unduh_semua(url: &str, cari: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
 	match baca_tautan(url)? {
 		Tautan::File(id) => Ok(vec![(String::new(), unduh(&id).await?)]),
 		Tautan::Folder(id) => {
-			let mut out = Vec::new();
-			for (fid, nama) in isi_folder(&id).await? {
-				if nama.to_lowercase().ends_with(".nilapor") {
-					out.push((nama, unduh(&fid).await?));
+			let mut file = Vec::new();
+			for e in isi_folder(&id).await? {
+				if e.folder && e.nama.to_lowercase().contains(cari) {
+					file.extend(isi_folder(&e.id).await?.into_iter().filter(|x| !x.folder));
+				} else if !e.folder {
+					file.push(e);
 				}
+			}
+			let mut out = Vec::new();
+			for e in file.into_iter().filter(|e| e.nama.to_lowercase().ends_with(".nilapor")) {
+				out.push((e.nama, unduh(&e.id).await?));
 			}
 			Ok(out)
 		}
 	}
+}
+
+// Admin menempel satu link folder induk → cari subfolder Paket & Kiriman di dalamnya.
+// Tanpa subfolder = satu folder untuk keduanya.
+#[tauri::command]
+pub async fn drive_baca_folder(url: String) -> Result<Value, String> {
+	let Tautan::Folder(id) = baca_tautan(&url)? else {
+		return Err("Itu link file. Pakai link folder (Bagikan → Salin link pada foldernya).".into());
+	};
+	let isi = isi_folder(&id).await?;
+	let sub = |kata: &str| isi.iter().find(|e| e.folder && e.nama.to_lowercase().contains(kata));
+	let (paket, kiriman) = (sub("paket"), sub("kiriman"));
+	let induk = link_folder(&id);
+	Ok(json!({
+		"susunan": if paket.is_some() && kiriman.is_some() { "dua" } else { "satu" },
+		"paketUrl": paket.map(|e| link_folder(&e.id)).unwrap_or_else(|| induk.clone()),
+		"kirimanUrl": kiriman.map(|e| link_folder(&e.id)).unwrap_or_else(|| induk.clone()),
+		"paketNama": paket.map(|e| e.nama.clone()),
+		"kirimanNama": kiriman.map(|e| e.nama.clone()),
+	}))
 }
 
 #[tauri::command]
@@ -289,7 +345,7 @@ fn simpan_downloads(app: &AppHandle, nama: &str, bytes: &[u8], timpa: bool) -> R
 
 // Isi paket (sebelum dibungkus Kode Paket) + daftar (nama, username, hash) guru yang ikut.
 type AkunPaket = Vec<(String, String, String)>;
-fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str) -> Result<(Value, AkunPaket), String> {
+fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str, tolak: &[String]) -> Result<(Value, AkunPaket), String> {
 	let sem = sesi::semester_aktif(conn).ok_or("Susun pembelajaran rapor dulu sebelum membuat paket")?;
 	let (sekolah_id, sekolah): (String, String) = conn
 		.query_row("SELECT sekolah_id, nama FROM sekolah LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -302,43 +358,69 @@ fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str) -> 
 		let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
 		let (username, nama, ptk_id, hash) = (s("username"), s("nama"), s("ptk_id"), s("password_hash"));
 		let Some(k) = kunci_guru(&hash) else {
-			lewati.push(nama);
+			lewati.push(format!("{nama} (belum punya password)"));
 			continue;
 		};
+		if tolak.contains(&username) {
+			lewati.push(format!("{nama} (password mudah ditebak)"));
+			continue;
+		}
 		let paket = sesi::build_paket(conn, &ptk_id, &sem)?;
 		let isi_guru = json!({ "guru": { "nama": nama, "username": username, "ptkId": ptk_id }, "paket": paket });
 		guru.push(json!({ "username": username, "bsalt": &hash[..29], "data": B64.encode(segel(&k, &format!("paket|{username}"), &kemas(&isi_guru))) }));
 		ikut.push((nama, username, hash));
 	}
 	if guru.is_empty() {
-		return Err("Belum ada akun guru aktif yang terhubung dengan data guru Dapodik".into());
+		return Err(if lewati.is_empty() {
+			"Belum ada akun guru aktif yang terhubung dengan data guru Dapodik".into()
+		} else {
+			format!("Tidak ada guru yang bisa dimasukkan: {}", lewati.join(", "))
+		});
 	}
 	let isi = json!({ "sekolah": sekolah, "sekolahId": sekolah_id, "semesterId": sem, "dibuat": dibuat, "kirimanUrl": kiriman_url.trim(), "guru": guru, "lewati": lewati });
 	Ok((isi, ikut))
 }
 
+// Password yang mudah ditebak (bawaan "guru", angka urut, sama dengan username).
+fn password_lemah(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, String> {
+	let akun = db::query(conn, "SELECT username, nama, password_hash FROM users WHERE level = 'guru' AND aktif = 1 AND ptk_id IS NOT NULL", &[])?;
+	Ok(akun
+		.iter()
+		.filter_map(|a| {
+			let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+			let (u, n, h) = (s("username"), s("nama"), s("password_hash"));
+			["guru", "12345678", "123456", "password", u.as_str()].iter().any(|p| db::verify_password(p, &h)).then_some((u, n))
+		})
+		.collect())
+}
+
 #[tauri::command]
 pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String) -> Result<Value, String> {
-	if normalisasi_kode(&kode).len() < 12 {
-		return Err("Kode Paket minimal 12 huruf/angka".into());
+	let pakai_kode = normalisasi_kode(&kode) != TANPA_KODE;
+	if pakai_kode && normalisasi_kode(&kode).len() < 8 {
+		return Err("Kode Paket minimal 8 huruf/angka (atau kosongkan untuk tanpa kode)".into());
 	}
 	let app2 = app.clone();
 	tokio::task::spawn_blocking(move || {
 		let dibuat = sesi::now();
-		let (isi, ikut) = {
-			let state = app2.state::<db::Db>();
-			let conn = state.lock().unwrap();
-			susun_paket(&conn, &dibuat, &kiriman_url)?
-		};
-		// Password yang mudah ditebak membuat isi paket bisa dibuka dengan coba-coba.
-		let lemah: Vec<String> = ikut
-			.iter()
-			.filter(|(_, u, h)| ["guru", "12345678", "123456", u.as_str()].iter().any(|p| db::verify_password(p, h)))
-			.map(|(n, _, _)| n.clone())
-			.collect();
+		let state = app2.state::<db::Db>();
+		let conn = state.lock().unwrap();
+		let lemah = password_lemah(&conn)?;
+		// Tanpa Kode Paket, password guru jadi satu-satunya kunci data siswanya: password lemah tidak ikut.
+		let tolak: Vec<String> = if pakai_kode { Vec::new() } else { lemah.iter().map(|(u, _)| u.clone()).collect() };
+		let (isi, ikut) = susun_paket(&conn, &dibuat, &kiriman_url, &tolak)?;
+		drop(conn);
 		let bytes = bungkus(&kode, "paket", &dibuat, &isi);
 		let path = simpan_downloads(&app2, NAMA_PAKET, &bytes, true)?;
-		Ok(json!({ "path": path, "guru": ikut.len(), "lewati": isi["lewati"], "lemah": lemah, "dibuat": dibuat, "ukuran": bytes.len() }))
+		Ok(json!({
+			"path": path,
+			"guru": ikut.len(),
+			"lewati": isi["lewati"],
+			"lemah": if pakai_kode { lemah.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>() } else { Vec::new() },
+			"pakaiKode": pakai_kode,
+			"dibuat": dibuat,
+			"ukuran": bytes.len(),
+		}))
 	})
 	.await
 	.map_err(|e| e.to_string())?
@@ -379,7 +461,7 @@ pub async fn drive_buka_paket(url: Option<String>, bytes: Option<Vec<u8>>, kode:
 	let berkas: Vec<Berkas> = match (bytes, url) {
 		(Some(b), _) => vec![baca_berkas(&b)?],
 		(None, Some(u)) => {
-			let semua = unduh_semua(&u).await?;
+			let semua = unduh_semua(&u, "paket").await?;
 			if semua.is_empty() {
 				return Err("Folder Drive itu belum berisi file paket (.nilapor)".into());
 			}
@@ -399,9 +481,24 @@ pub async fn drive_buka_paket(url: Option<String>, bytes: Option<Vec<u8>>, kode:
 		}
 		_ => return Err("Isi link Drive atau pilih file paket".into()),
 	};
-	// Beberapa paket di folder → pakai yang terbaru.
-	let b = berkas.into_iter().max_by(|a, b| a.dibuat.cmp(&b.dibuat)).ok_or("Tidak ada paket")?;
-	tokio::task::spawn_blocking(move || buka_paket_guru(&kode, &b, &username, &password)).await.map_err(|e| e.to_string())?
+	// Beberapa paket → coba dari yang terbaru. Paket "palsu" buatan orang lain yang tahu Kode Paket
+	// tidak bisa berisi data guru lain, jadi dilewati dan paket asli admin tetap terpakai.
+	let mut berkas = berkas;
+	berkas.sort_by(|a, b| b.dibuat.cmp(&a.dibuat));
+	tokio::task::spawn_blocking(move || {
+		let mut galat = None;
+		for b in &berkas {
+			match buka_paket_guru(&kode, b, &username, &password) {
+				Ok(v) => return Ok(v),
+				Err(e) => {
+					galat.get_or_insert(e);
+				}
+			}
+		}
+		Err(galat.unwrap_or_else(|| "Tidak ada paket".into()))
+	})
+	.await
+	.map_err(|e| e.to_string())?
 }
 
 // ===== Guru: buat File Kiriman =====
@@ -530,7 +627,7 @@ fn periksa_satu(conn: &rusqlite::Connection, kode: &str, bytes: &[u8]) -> Result
 pub async fn drive_periksa_kiriman(app: AppHandle, kode: String, url: Option<String>, files: Option<Vec<(String, Vec<u8>)>>) -> Result<Vec<Value>, String> {
 	let mut semua = files.unwrap_or_default();
 	if let Some(u) = url.filter(|u| !u.trim().is_empty()) {
-		semua.extend(unduh_semua(&u).await?);
+		semua.extend(unduh_semua(&u, "kiriman").await?);
 	}
 	let app2 = app.clone();
 	tokio::task::spawn_blocking(move || {
@@ -635,6 +732,11 @@ mod tests {
 		assert_eq!(buka_berkas("abcd efgh jklm", &berkas).unwrap(), isi);
 		assert!(buka_berkas("ABCD-EFGH-JKLN", &berkas).is_err());
 
+		// Tanpa kode: hanya bisa dibuka tanpa kode juga.
+		let t = baca_berkas(&bungkus("", "paket", "2026-12-13 20:00:00", &isi)).unwrap();
+		assert_eq!(buka_berkas("  ", &t).unwrap(), isi);
+		assert!(buka_berkas("", &berkas).unwrap_err().contains("dikunci Kode Paket"));
+
 		// Metadata luar diubah (mis. tanggal) → ditolak.
 		let mut palsu: Berkas = serde_json::from_slice(&b).unwrap();
 		palsu.dibuat = "2027-01-01 00:00:00".into();
@@ -660,7 +762,7 @@ mod tests {
 		conn.execute("UPDATE users SET password_hash = ?1 WHERE username = ?2", [bcrypt::hash("Uji-Drive-2026", 4).unwrap(), username.clone()]).unwrap();
 
 		let kode = "ABCD-EFGH-JKLM";
-		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji").unwrap();
+		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji", &[]).unwrap();
 		assert!(ikut.iter().any(|(_, u, _)| *u == username));
 		let paket = baca_berkas(&bungkus(kode, "paket", "2026-12-13 21:00:00", &isi)).unwrap();
 
@@ -707,6 +809,18 @@ mod tests {
 		assert!(periksa_satu(&conn, kode, &serde_json::to_vec(&palsu).unwrap()).is_err());
 		// Kode Paket salah → ditolak.
 		assert!(periksa_satu(&conn, "ZZZZ-ZZZZ-ZZZZ", &file).is_err());
+	}
+
+	#[test]
+	fn isi_folder_sematan() {
+		let html = r#"<div class="flip-entry" id="entry-1PaketFolder123" tabindex="0"><a href="https://drive.google.com/drive/folders/1PaketFolder123" target="_blank"><div class="flip-entry-info"><div class="flip-entry-title">Paket</div></div></a></div>
+<div class="flip-entry" id="entry-1KirimanFolder45"><a href="https://drive.google.com/drive/folders/1KirimanFolder45"><div class="flip-entry-title">Kiriman</div></a></div>
+<div class="flip-entry" id="entry-1FileNilapor6789"><a href="https://drive.google.com/file/d/1FileNilapor6789/view?usp=drive_web"><div class="flip-entry-title">NILAPOR Paket Guru.nilapor</div></a></div>"#;
+		let isi = baca_isi_folder(html);
+		assert_eq!(isi.len(), 3);
+		assert!(isi[0].folder && isi[0].nama == "Paket" && isi[0].id == "1PaketFolder123");
+		assert!(isi[1].folder && isi[1].nama == "Kiriman");
+		assert!(!isi[2].folder && isi[2].nama.ends_with(".nilapor"));
 	}
 
 	#[test]

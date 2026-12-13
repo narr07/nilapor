@@ -92,9 +92,9 @@ export function useGuruSync() {
 		const [kode, bsalt, cek, username, folder] = await Promise.all(
 			["drive_kode", "drive_bsalt", "drive_cek", "guru_username", "drive_kiriman_url"].map(k => db.getSetting(k))
 		);
-		if (!kode || !bsalt || !cek)
+		if (!bsalt || !cek)
 			throw new Error("Tarik data lewat Google Drive dulu.");
-		const f = await invoke<{ path: string, waktu: string }>("drive_buat_kiriman", { kode, bsalt, cek, username, password, jenis, body });
+		const f = await invoke<{ path: string, waktu: string }>("drive_buat_kiriman", { kode: kode ?? "", bsalt, cek, username, password, jenis, body });
 		await invoke("reveal_file", { path: f.path }).catch(() => {});
 		if (folder)
 			await invoke("drive_buka_folder", { url: folder }).catch(() => {});

@@ -158,8 +158,8 @@
 
 	async function doTarik(bytes?: number[]) {
 		const viaDrive = jalur.value === "drive";
-		if (viaDrive ? (!(drive.url || bytes) || !drive.kode || !isian.username || !isian.password) : (!isian.url || !isian.pin || !isian.username || !isian.password)) {
-			swal.error("Belum lengkap", viaDrive ? "Isi link Drive, Kode Paket, username, dan password." : "Isi link, PIN, username, dan password.");
+		if (viaDrive ? (!(drive.url || bytes) || !isian.username || !isian.password) : (!isian.url || !isian.pin || !isian.username || !isian.password)) {
+			swal.error("Belum lengkap", viaDrive ? "Isi link Drive, username, dan password." : "Isi link, PIN, username, dan password.");
 			return;
 		}
 		if (adminLaptop.value) {
@@ -286,11 +286,11 @@
 					</UFormField>
 				</template>
 				<template v-else>
-					<UFormField label="Link Google Drive dari admin" help="Link file paket atau folder Paket">
+					<UFormField label="Link Google Drive dari admin" help="Link folder NILAPOR dari admin">
 						<UInput v-model="drive.url" icon="lucide:link" placeholder="drive.google.com/…" />
 					</UFormField>
-					<UFormField label="Kode Paket" help="Diberikan admin terpisah dari link">
-						<UInput v-model="drive.kode" icon="lucide:key-round" placeholder="XXXX-XXXX-XXXX" />
+					<UFormField label="Kode Paket" help="Kosongkan kalau admin tidak memberi kode">
+						<UInput v-model="drive.kode" icon="lucide:key-round" placeholder="(opsional)" />
 					</UFormField>
 				</template>
 				<UFormField label="Username">
@@ -357,7 +357,7 @@
 							<UFormField label="Link Drive">
 								<UInput v-model="drive.url" icon="lucide:link" placeholder="drive.google.com/…" />
 							</UFormField>
-							<UFormField label="Kode Paket">
+							<UFormField label="Kode Paket (opsional)">
 								<UInput v-model="drive.kode" icon="lucide:key-round" />
 							</UFormField>
 							<UFormField label="Password Anda">

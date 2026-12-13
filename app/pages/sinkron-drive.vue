@@ -6,7 +6,8 @@
 	// ke folder Kiriman. Admin menarik kiriman di sini, melihat pratinjau, lalu menerapkannya.
 	// Pasangannya di Rust: src-tauri/src/drive.rs.
 
-	interface HasilPaket { path: string, guru: number, lewati: string[], lemah: string[], dibuat: string, ukuran: number }
+	interface HasilPaket { path: string, guru: number, lewati: string[], lemah: string[], pakaiKode: boolean, dibuat: string, ukuran: number }
+	interface Susunan { susunan: "dua" | "satu", paketUrl: string, kirimanUrl: string, paketNama: string | null, kirimanNama: string | null }
 	interface Kiriman { id: string, guru?: string, jenis?: string, dibuat?: string, ringkasan?: string, status: "baru" | "lama" | "sudah" | "gagal", pesan?: string, file?: string }
 
 	const db = useDb();
@@ -14,7 +15,11 @@
 	const toast = useToast();
 	const { session } = useAuth();
 
-	const atur = reactive({ kode: "", paketUrl: "", kirimanUrl: "" });
+	// Satu link folder induk; subfolder Paket & Kiriman dicari otomatis (tanpa subfolder = satu folder).
+	const atur = reactive({ folder: "", kode: "", pakaiKode: false, paketUrl: "", kirimanUrl: "" });
+	const susunan = ref<Susunan>();
+	const membaca = ref(false);
+	const kodeDipakai = computed(() => (atur.pakaiKode ? atur.kode : ""));
 	const paket = ref<HasilPaket>();
 	const membuat = ref(false);
 	const memeriksa = ref(false);
@@ -31,17 +36,49 @@
 	}
 
 	onMounted(async () => {
+		atur.folder = (await db.getSetting("drive_folder_url")) ?? "";
 		atur.kode = (await db.getSetting("drive_kode_admin")) ?? "";
+		atur.pakaiKode = (await db.getSetting("drive_pakai_kode")) === "1";
 		atur.paketUrl = (await db.getSetting("drive_paket_url")) ?? "";
 		atur.kirimanUrl = (await db.getSetting("drive_kiriman_url_admin")) ?? "";
 		if (!atur.kode) {
 			atur.kode = kodeBaru();
 			await db.setSetting("drive_kode_admin", atur.kode);
 		}
+		if (atur.folder)
+			bacaFolder(true);
 	});
 
-	const simpanLink = (k: "drive_paket_url" | "drive_kiriman_url_admin", v: string) => db.setSetting(k, v.trim());
 	const linkDrive = (v: string) => !v.trim() || /^https:\/\/drive\.google\.com\//.test(v.trim());
+
+	async function bacaFolder(diam = false) {
+		const url = atur.folder.trim();
+		await db.setSetting("drive_folder_url", url);
+		susunan.value = undefined;
+		if (!url)
+			return;
+		membaca.value = true;
+		try {
+			susunan.value = await invoke<Susunan>("drive_baca_folder", { url });
+			atur.paketUrl = susunan.value.paketUrl;
+			atur.kirimanUrl = susunan.value.kirimanUrl;
+			await db.setSetting("drive_paket_url", atur.paketUrl);
+			await db.setSetting("drive_kiriman_url_admin", atur.kirimanUrl);
+		}
+		catch (e) {
+			if (!diam)
+				swal.error("Folder Drive tidak bisa dibaca", pesanError(e));
+		}
+		finally {
+			membaca.value = false;
+		}
+	}
+
+	async function ubahPakaiKode(v: boolean) {
+		atur.pakaiKode = v;
+		await db.setSetting("drive_pakai_kode", v ? "1" : "0");
+		paket.value = undefined;
+	}
 
 	async function gantiKode() {
 		const ok = await swal.confirm(
@@ -71,13 +108,17 @@
 	}
 
 	async function buatPaket() {
-		if (!atur.kirimanUrl.trim()) {
-			swal.error("Link folder Kiriman belum diisi", "Guru perlu tahu ke mana mengunggah file kirimannya. Buat foldernya dulu (lihat petunjuk), lalu tempel link-nya.");
+		if (!atur.folder.trim()) {
+			swal.error("Link folder belum diisi", "Buat folder NILAPOR di Google Drive dulu (lihat petunjuk), lalu tempel link-nya.");
 			return;
 		}
+		if (!susunan.value)
+			await bacaFolder();
+		if (!atur.kirimanUrl)
+			return;
 		membuat.value = true;
 		try {
-			paket.value = await invoke<HasilPaket>("drive_buat_paket", { kode: atur.kode, kirimanUrl: atur.kirimanUrl.trim() });
+			paket.value = await invoke<HasilPaket>("drive_buat_paket", { kode: kodeDipakai.value, kirimanUrl: atur.kirimanUrl.trim() });
 			await invoke("reveal_file", { path: paket.value.path }).catch(() => {});
 			if (atur.paketUrl)
 				await bukaFolder(atur.paketUrl);
@@ -93,8 +134,8 @@
 	const pesanGuru = computed(() => [
 		`*Data rapor ${session.value?.sekolahNama ?? ""} lewat Google Drive*`,
 		"Buka NILAPOR di laptop → Laptop guru? Tarik data (atau menu Sinkron ke Admin) → pilih Google Drive, lalu isi:",
-		`Link: ${atur.paketUrl || "(link folder Paket)"}`,
-		"Kode Paket: dikirim terpisah oleh operator",
+		`Link: ${atur.folder || "(link folder NILAPOR)"}`,
+		...(atur.pakaiKode ? ["Kode Paket: dikirim terpisah oleh operator"] : []),
 		"Login pakai username & password guru masing-masing.",
 		"",
 		"Setelah nilai lengkap, tekan Buat File Kiriman lalu unggah filenya ke folder Kiriman yang terbuka di browser."
@@ -105,8 +146,8 @@
 		memeriksa.value = true;
 		try {
 			kiriman.value = await invoke<Kiriman[]>("drive_periksa_kiriman", {
-				kode: atur.kode,
-				url: files ? null : atur.kirimanUrl.trim(),
+				kode: kodeDipakai.value,
+				url: files ? null : atur.folder.trim(),
 				files: files ?? null
 			});
 			dipilih.value = kiriman.value.filter(k => k.status === "baru").map(k => k.id);
@@ -183,40 +224,56 @@
 				<div class="space-y-4">
 					<details class="rounded-md border border-default p-3 text-sm">
 						<summary class="cursor-pointer font-medium">
-							Cara menyiapkan dua folder di Google Drive
+							Cara menyiapkan folder di Google Drive
 						</summary>
 						<ol class="mt-2 list-decimal space-y-1 ps-5 text-muted">
-							<li>Buat folder <b>NILAPOR Paket</b>. Bagikan → Akses umum: <b>Siapa saja yang memiliki link</b>, peran <b>Pelihat</b>. Salin link-nya ke kolom di bawah.</li>
-							<li>Buat folder <b>NILAPOR Kiriman</b>. Bagikan → <b>Siapa saja yang memiliki link</b>, peran <b>Editor</b>, supaya guru bisa mengunggah. Salin link-nya juga.</li>
+							<li>Buat folder <b>NILAPOR</b>, lalu di dalamnya buat dua folder: <b>Paket</b> dan <b>Kiriman</b>.</li>
+							<li>Folder NILAPOR: Bagikan → Akses umum <b>Siapa saja yang memiliki link</b>, peran <b>Pelihat</b>.</li>
+							<li>Folder Kiriman: Bagikan → <b>Siapa saja yang memiliki link</b>, peran <b>Editor</b>, supaya guru bisa mengunggah. Folder Paket cukup Pelihat, jadi file paket tidak bisa dihapus orang lain.</li>
+							<li>Salin link folder <b>NILAPOR</b> ke kolom di bawah. Guru juga cukup diberi link ini.</li>
+							<li>Mau lebih sederhana? Satu folder saja tanpa subfolder juga bisa, dibagikan sebagai Editor.</li>
 							<li>Guru harus masuk ke akun Google di browser saat mengunggah. Nama pengunggah tercatat di Drive.</li>
-							<li>Isi kedua folder terenkripsi, tetapi tetap jangan bagikan link-nya di grup umum.</li>
 						</ol>
 					</details>
-					<div class="grid gap-4 md:grid-cols-2">
-						<UFormField label="Link folder Paket" :error="linkDrive(atur.paketUrl) ? undefined : 'Harus link Google Drive (drive.google.com)'">
-							<UInput
-								v-model="atur.paketUrl"
-								icon="lucide:folder-down"
-								placeholder="drive.google.com/drive/folders/…"
-								class="w-full"
-								@change="simpanLink('drive_paket_url', atur.paketUrl)" />
-						</UFormField>
-						<UFormField label="Link folder Kiriman" :error="linkDrive(atur.kirimanUrl) ? undefined : 'Harus link Google Drive (drive.google.com)'">
-							<UInput
-								v-model="atur.kirimanUrl"
-								icon="lucide:folder-up"
-								placeholder="drive.google.com/drive/folders/…"
-								class="w-full"
-								@change="simpanLink('drive_kiriman_url_admin', atur.kirimanUrl)" />
-						</UFormField>
-					</div>
-					<UFormField label="Kode Paket" help="Berikan ke guru terpisah dari link (misalnya lewat pesan pribadi). Siapa pun yang punya link + kode bisa mencoba membuka paket.">
+					<UFormField label="Link folder NILAPOR di Google Drive" :error="linkDrive(atur.folder) ? undefined : 'Harus link Google Drive (drive.google.com)'">
 						<div class="flex flex-wrap gap-2">
+							<UInput
+								v-model="atur.folder"
+								icon="lucide:folder"
+								placeholder="drive.google.com/drive/folders/…"
+								class="min-w-72 flex-1"
+								@change="bacaFolder()" />
+							<UButton
+								variant="soft"
+								icon="lucide:folder-search"
+								:loading="membaca"
+								:disabled="!atur.folder"
+								@click="bacaFolder()">
+								Periksa folder
+							</UButton>
+						</div>
+					</UFormField>
+					<UAlert
+						v-if="susunan"
+						:color="susunan.susunan === 'dua' ? 'success' : 'info'"
+						variant="subtle"
+						icon="lucide:folder-tree"
+						:title="susunan.susunan === 'dua' ? `Ditemukan subfolder ${susunan.paketNama} dan ${susunan.kirimanNama}` : 'Satu folder untuk paket dan kiriman'"
+						:description="susunan.susunan === 'dua' ? 'Paket diunggah ke subfolder Paket, guru mengunggah kiriman ke subfolder Kiriman.' : 'Tidak ada subfolder Paket dan Kiriman, jadi semua file disimpan di folder ini. Pastikan folder dibagikan sebagai Editor.'"
+					/>
+					<div class="space-y-2 rounded-md border border-default p-3">
+						<USwitch
+							:model-value="atur.pakaiKode"
+							label="Pakai Kode Paket (tambahan pengaman)"
+							description="Tanpa kode, data tiap guru tetap terkunci dengan password guru itu sendiri. Kode berguna kalau link folder sampai tersebar ke luar sekolah."
+							@update:model-value="ubahPakaiKode" />
+						<div v-if="atur.pakaiKode" class="flex flex-wrap gap-2 ps-11">
 							<UInput
 								:model-value="atur.kode"
 								readonly
 								icon="lucide:key-round"
-								class="w-56 font-mono" />
+								class="w-56 font-mono"
+								aria-label="Kode Paket" />
 							<UButton
 								variant="soft"
 								icon="lucide:copy"
@@ -231,7 +288,7 @@
 								Buat Kode Baru
 							</UButton>
 						</div>
-					</UFormField>
+					</div>
 				</div>
 			</PanelCard>
 
@@ -270,8 +327,8 @@
 							color="warning"
 							variant="subtle"
 							icon="lucide:user-x"
-							title="Tidak ikut paket"
-							:description="`${paket.lewati.join(', ')}: akun belum punya password yang valid.`"
+							:title="`${paket.lewati.length} guru tidak ikut paket`"
+							:description="`${paket.lewati.join(', ')}.${paket.pakaiKode ? '' : ' Tanpa Kode Paket, password guru jadi satu-satunya kunci data siswanya, jadi password yang mudah ditebak (mis. guru) tidak dimasukkan. Ganti password mereka di menu Pengguna, lalu buat paket ulang.'}`"
 						/>
 					</template>
 				</div>
@@ -294,7 +351,7 @@
 						<UButton
 							icon="lucide:cloud-download"
 							:loading="memeriksa"
-							:disabled="!atur.kirimanUrl"
+							:disabled="!atur.folder"
 							@click="periksa()">
 							Periksa folder Kiriman
 						</UButton>
