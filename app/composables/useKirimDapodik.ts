@@ -1,4 +1,4 @@
-import { deskripsiCapaian, DESKRIPSI_MAX, semesterKe, KODE_GURU_KELAS } from "~/utils/kurikulum";
+import { bacaBatasDeskripsi, deskripsiCapaian, DESKRIPSI_MAX, semesterKe, KODE_GURU_KELAS, teksTpUrut } from "~/utils/kurikulum";
 import { pilihUpdater, type DapodikPengguna } from "~/utils/updaterDapodik";
 import { DapodikError, dapodikGet, dapodikPost, useDapodikSync } from "./useDapodikSync";
 
@@ -273,11 +273,9 @@ export function useKirimDapodik() {
 		const defaultUpdaterId = updaterDapodik(allMatev, []).id;
 
 		// Ambil semua TP untuk konversi ID ke deskripsi teks
-		const tpRows = await db.query<{ id: number, deskripsi: string }>("SELECT id, deskripsi FROM tujuan_pembelajaran");
-		const tpMap = new Map<number, string>();
-		for (const t of tpRows) {
-			tpMap.set(t.id, t.deskripsi);
-		}
+		const tpRows = await db.query<{ id: number, deskripsi: string, urutan: number }>("SELECT id, deskripsi, urutan FROM tujuan_pembelajaran");
+		const tpMap = new Map(tpRows.map(t => [t.id, t]));
+		const maksDeskripsi = await bacaBatasDeskripsi(db);
 
 		// Ambil seluruh nilai siswa di rombel ini
 		const nilaiRows = await db.query<{
@@ -391,9 +389,7 @@ export function useKirimDapodik() {
 				let perIds: number[] = [];
 				try { optIds = JSON.parse(r.tp_optimal || "[]"); } catch {}
 				try { perIds = JSON.parse(r.tp_perlu || "[]"); } catch {}
-				const optTexts = optIds.map(id => tpMap.get(id)).filter((t): t is string => Boolean(t));
-				const perTexts = perIds.map(id => tpMap.get(id)).filter((t): t is string => Boolean(t));
-				const ketKognitif = deskripsiCapaian(optTexts, perTexts);
+				const ketKognitif = deskripsiCapaian(teksTpUrut(optIds, tpMap), teksTpUrut(perIds, tpMap), maksDeskripsi);
 
 				const existing = dapodikMap.get(r.anggota_rombel_id);
 

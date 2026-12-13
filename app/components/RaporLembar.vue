@@ -15,6 +15,8 @@
 		tandaTangan: boolean
 		kertas?: { w: number, h: number } // mm
 	}>(), { kertas: () => ({ w: 210, h: 297 }) });
+	// Jumlah lembar setelah disusun (dipakai halaman Cetak untuk memeriksa target lembar).
+	const emit = defineEmits<{ halaman: [jumlah: number] }>();
 
 	// Margin kertas (mm): kiri lebih lebar untuk jilid, bawah memberi ruang kaki halaman.
 	const M = { atas: 12, kanan: 12, bawah: 18, kiri: 18 };
@@ -87,6 +89,7 @@
 			pakai += h[i]!;
 		});
 		halaman.value = pages;
+		emit("halaman", pages.length);
 	}
 	onMounted(susun);
 	watch(() => [props.siswa, props.data, props.kertas.w, props.kertas.h, props.tandaTangan, props.tempat, props.tanggal], susun);

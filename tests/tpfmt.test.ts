@@ -78,3 +78,22 @@ test("template menulis kode mapel di baris 2 kolom C", () => {
 	const wb = XLSX.read(bytes, { type: "array" });
 	expect(wb.Sheets.Matematika!.C2?.v).toBe("401000000");
 });
+
+test("template TP: kolom TP divalidasi maks. 100 karakter di Excel", () => {
+	const bytes = buildTpWorkbook([
+		{ kode: "401000000", nama: "Matematika", singkat: "Matematika", rows: [{ tingkat: 1, semester: 1, deskripsi: "membilang" }] },
+		{ kode: "300110000", nama: "Bahasa Indonesia", singkat: "B. Indonesia", rows: [] }
+	]);
+	const CFB = (XLSX as any).CFB;
+	const zip = CFB.read(bytes, { type: "array" });
+	const sheets = zip.FullPaths.map((p: string, i: number) => [p, zip.FileIndex[i]]).filter(([p]: [string]) => /worksheets\/sheet\d+\.xml$/.test(p));
+	expect(sheets.length).toBe(2);
+	for (const [, e] of sheets) {
+		const xml = new TextDecoder().decode(new Uint8Array(e.content));
+		expect(xml).toContain("type=\"textLength\"");
+		expect(xml).toContain("<formula1>100</formula1>");
+		expect(xml.indexOf("<dataValidations")).toBeGreaterThan(xml.indexOf("</sheetData>"));
+	}
+	// Tetap bisa dibaca kembali oleh import.
+	expect(readTpWorkbook(bytes.buffer as ArrayBuffer, mapel).rows.length).toBe(1);
+});

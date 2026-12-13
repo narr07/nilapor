@@ -180,14 +180,22 @@
 	// Baris yang belum memenuhi aturan deskripsi (minimal 1 ✓ dan 1 !). Baris tanpa nilai & centang
 	// sama sekali dianggap "belum diisi", bukan salah.
 	const salahDeskripsi = (s: SheetSiswa) => (s.nilai !== null || s.optimal.length || s.perlu.length)
-		&& (!deskripsiSah(s.optimal, s.perlu) || deskripsi(s).length > DESKRIPSI_MAX);
+		&& (!deskripsiSah(s.optimal, s.perlu) || susun(s).kepanjangan);
 	const jumlahSalah = computed(() => data.value?.siswa.filter(salahDeskripsi).length ?? 0);
 
-	function deskripsi(s: SheetSiswa) {
+	// Batas panjang deskripsi (pengaturan admin di Cetak Rapor, maks. 300 = batas Dapodik).
+	const maksDeskripsi = ref(DESKRIPSI_MAX);
+	onMounted(async () => {
+		maksDeskripsi.value = await bacaBatasDeskripsi(db);
+	});
+
+	// TP sesuai urutan di daftar TP (data.tps sudah urut), sama dengan rapor cetak dan Dapodik.
+	function susun(s: SheetSiswa) {
 		const tps = data.value?.tps ?? [];
 		const text = (ids: number[]) => tps.filter(t => ids.includes(t.id)).map(t => t.deskripsi);
-		return deskripsiCapaian(text(s.optimal), text(s.perlu));
+		return susunDeskripsi(text(s.optimal), text(s.perlu), maksDeskripsi.value);
 	}
+	const deskripsi = (s: SheetSiswa) => susun(s).teks;
 
 	// Enter = pindah ke nilai siswa berikutnya, seperti di Excel.
 	function nextRow(e: KeyboardEvent, i: number) {
@@ -340,7 +348,7 @@
 				variant="subtle"
 				icon="lucide:circle-alert"
 				:title="`${jumlahSalah} siswa belum sesuai aturan deskripsi`"
-				:description="`Setiap siswa wajib punya ${ATURAN_DESKRIPSI}, dan deskripsinya maksimal ${DESKRIPSI_MAX} karakter (batas Dapodik). Baris yang belum sesuai ditandai merah; mapel ini belum bisa dikirim sebelum semuanya sesuai.`"
+				:description="`Setiap siswa wajib punya ${ATURAN_DESKRIPSI}. Baris yang belum sesuai ditandai merah; mapel ini belum bisa dikirim sebelum semuanya sesuai.`"
 			/>
 
 			<div v-if="data" class="overflow-x-auto rounded-md border border-default">
@@ -411,9 +419,18 @@
 							<td class="p-2 text-xs text-muted">
 								<p v-if="salahDeskripsi(s)" class="mb-0.5 flex items-center gap-1 font-medium text-error">
 									<UIcon name="lucide:circle-alert" class="size-3.5 shrink-0" />
-									{{ !s.optimal.length && !s.perlu.length ? "Belum ada centang TP" : !s.optimal.length ? "Belum ada TP tercapai (✓)" : !s.perlu.length ? "Belum ada TP perlu bantuan (!)" : `Deskripsi ${deskripsi(s).length} karakter, maksimal ${DESKRIPSI_MAX} untuk Dapodik. Kurangi centang TP.` }}
+									{{ !s.optimal.length && !s.perlu.length ? "Belum ada centang TP" : !s.optimal.length ? "Belum ada TP tercapai (✓)" : !s.perlu.length ? "Belum ada TP perlu bantuan (!)" : `Deskripsi ${deskripsi(s).length} karakter, lebih dari batas ${maksDeskripsi}. Pilih TP yang lebih pendek.` }}
 								</p>
 								{{ deskripsi(s) || "—" }}
+								<UTooltip
+									v-if="susun(s).terlewat"
+									:text="`Deskripsi dibatasi ${maksDeskripsi} karakter (rapor dan Dapodik), jadi TP yang tidak muat dilewati utuh, tidak dipotong. Urutan masuk: TP ✓ lalu TP !, sesuai urutan daftar TP.`"
+								>
+									<p class="mt-0.5 flex items-center gap-1 text-warning">
+										<UIcon name="lucide:info" class="size-3.5 shrink-0" />
+										{{ susun(s).terlewat }} TP tidak masuk deskripsi karena batas panjang
+									</p>
+								</UTooltip>
 							</td>
 						</tr>
 					</tbody>

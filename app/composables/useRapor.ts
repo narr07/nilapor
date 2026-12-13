@@ -109,12 +109,13 @@ export function useRapor() {
 			: [];
 		const tpIds = [...new Set(nilai.flatMap(n => [...JSON.parse(n.tp_optimal), ...JSON.parse(n.tp_perlu)] as number[]))];
 		const tp = tpIds.length
-			? await db.query<{ id: number, deskripsi: string }>(
-				`SELECT id, deskripsi FROM tujuan_pembelajaran WHERE id IN (${tpIds.map(() => "?").join(",")})`,
+			? await db.query<{ id: number, deskripsi: string, urutan: number }>(
+				`SELECT id, deskripsi, urutan FROM tujuan_pembelajaran WHERE id IN (${tpIds.map(() => "?").join(",")})`,
 				tpIds
 			)
 			: [];
-		const teksTp = new Map(tp.map(t => [t.id, t.deskripsi]));
+		const teksTp = new Map(tp.map(t => [t.id, t]));
+		const maksDeskripsi = await bacaBatasDeskripsi(db);
 		const nilaiOf = new Map(nilai.map(n => [`${n.pr}:${n.siswa}`, n]));
 		const isianOf = new Map(isian.map(w => [w.peserta_didik_id, w]));
 
@@ -148,8 +149,8 @@ export function useRapor() {
 					nama: k,
 					mapel: mapel.filter(m => m.kelompok === k).map((m) => {
 						const n = nilaiOf.get(`${m.id}:${s.id}`);
-						const teks = (json?: string) => (JSON.parse(json || "[]") as number[]).map(id => teksTp.get(id)).filter((t): t is string => !!t);
-						const capaian = deskripsiCapaian(teks(n?.tp_optimal), teks(n?.tp_perlu));
+						const teks = (json?: string) => teksTpUrut(JSON.parse(json || "[]") as number[], teksTp);
+						const capaian = deskripsiCapaian(teks(n?.tp_optimal), teks(n?.tp_perlu), maksDeskripsi);
 						if (n?.nilai === null || n?.nilai === undefined)
 							kurangNilai.push(`nilai ${m.nama}`);
 						else if (!deskripsiSah(JSON.parse(n.tp_optimal || "[]"), JSON.parse(n.tp_perlu || "[]")))

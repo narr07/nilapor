@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { tambahValidasiPanjang } from "./excelValidasi";
 
 // Format Excel TP disamakan dengan "Format Import TP" e-Rapor SD (Panduan Gambar 175):
 //   baris 1 : FORMAT IMPORT TP <MAPEL>, JENJANG SD
@@ -46,7 +47,14 @@ export function buildTpWorkbook(sheets: TpSheet[]): Uint8Array {
 		ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
 		XLSX.utils.book_append_sheet(wb, ws, tpSheetName(s.singkat));
 	}
-	return new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }));
+	// Kolom TP menolak teks > 100 karakter langsung di Excel (Data Validation).
+	return tambahValidasiPanjang(new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" })), {
+		kolom: "E",
+		mulaiBaris: 4,
+		maks: TP_MAX,
+		judul: `Maks. ${TP_MAX} karakter`,
+		pesan: `Tujuan pembelajaran paling panjang ${TP_MAX} karakter supaya deskripsi rapor tidak terlalu panjang.`
+	});
 }
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");

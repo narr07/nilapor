@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-const { deskripsiCapaian, hurufKecilAwal } = await import("../app/utils/kurikulum.ts");
+const { deskripsiCapaian, hurufKecilAwal, susunDeskripsi } = await import("../app/utils/kurikulum.ts");
 
 test("satu kalimat EYD: kapital di awal, serta, titik di akhir", () => {
 	expect(deskripsiCapaian(["menjumlahkan pecahan"], ["mengukur luas"]))
@@ -22,4 +22,18 @@ test("nama diri di awal TP tidak dikecilkan", () => {
 	expect(hurufKecilAwal("Al-Qur'an sebagai pedoman hidup")).toBe("Al-Qur'an sebagai pedoman hidup");
 	expect(hurufKecilAwal("Januari sampai Juni")).toBe("Januari sampai Juni");
 	expect(hurufKecilAwal("NKRI sebagai negara kepulauan")).toBe("NKRI sebagai negara kepulauan");
+});
+
+test("batas panjang: TP dilewati utuh, kalimat tidak terpotong", () => {
+	const tp = (n: number) => `menjelaskan materi nomor ${n} ${"x".repeat(60)}`; // ±87 karakter
+	const r = susunDeskripsi([tp(1), tp(2), tp(3)], [tp(4), tp(5)], 300);
+	expect(r.teks.length).toBeLessThanOrEqual(300);
+	expect(r.teks).toContain(tp(1));
+	expect(r.teks).toContain(tp(4));
+	expect(r.teks.endsWith(".")).toBe(true);
+	expect(r.terlewat).toBe(3 - 1 + 2 - 1 - (r.teks.includes(tp(2)) ? 1 : 0));
+	// Batas diturunkan: tetap minimal 1 ✓ + 1 !, ditandai kepanjangan kalau tidak muat.
+	const kecil = susunDeskripsi([tp(1)], [tp(4)], 150);
+	expect(kecil.kepanjangan).toBe(true);
+	expect(kecil.terlewat).toBe(0);
 });

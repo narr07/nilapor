@@ -61,7 +61,31 @@
 	});
 	const kertasItems = Object.entries(KERTAS).map(([value, k]) => ({ value: value as Kertas, label: k.label }));
 
-	const atur = reactive({ kertas: "A4" as Kertas, tempat: "", tanggal: "", tandaTangan: true, pakaiKop: false });
+	const atur = reactive({ kertas: "A4" as Kertas, tempat: "", tanggal: "", tandaTangan: true, pakaiKop: false, maksDeskripsi: DESKRIPSI_MAX, targetLembar: 2 });
+
+	// ===== Panjang deskripsi & target jumlah lembar =====
+	// Batas deskripsi berlaku untuk rapor cetak, Input Nilai, dan kiriman Dapodik (kalimatnya sama).
+	// Maks. 300 = batas kolom deskripsi di Dapodik; diturunkan kalau rapor terlalu banyak lembar.
+	const maksDeskripsiItems = [300, 275, 250, 225, 200, 175, 150].map(n => ({
+		value: n,
+		label: n === DESKRIPSI_MAX ? `${n} karakter (batas Dapodik)` : `${n} karakter`
+	}));
+	const targetLembarItems = [1, 2, 3, 4].map(n => ({ value: n, label: `${n} lembar` }));
+	async function ubahMaksDeskripsi(n: number) {
+		atur.maksDeskripsi = batasDeskripsi(n);
+		await db.setSetting("deskripsi_maks", String(atur.maksDeskripsi));
+		jumlahLembar.value = {};
+		await muatData();
+	}
+	watch(() => atur.targetLembar, n => db.setSetting("rapor_target_lembar", String(n)));
+
+	// Jumlah lembar tiap siswa, diukur dari rapor yang dirender tersembunyi (lihat template).
+	const jumlahLembar = ref<Record<string, number>>({});
+	const lewatTarget = computed(() => jenis.value !== "nilai"
+		? []
+		: dicetak.value.map(s => ({ nama: s.nama, lembar: jumlahLembar.value[s.id] ?? 0 })).filter(x => x.lembar > atur.targetLembar)
+			.sort((a, b) => b.lembar - a.lembar));
+	const lembarTerbanyak = computed(() => Math.max(0, ...dicetak.value.map(s => jumlahLembar.value[s.id] ?? 0)));
 	const kop = ref<Kop>();
 	const kunciTanggal = computed(() => `rapor_tanggal:${session.value?.semesterId}`);
 
@@ -72,6 +96,8 @@
 		atur.tanggal = (await db.getSetting(kunciTanggal.value)) ?? new Date().toLocaleDateString("sv-SE");
 		atur.tandaTangan = (await db.getSetting("rapor_ttd")) !== "0";
 		atur.pakaiKop = (await db.getSetting("pelengkap_kop")) === "1";
+		atur.maksDeskripsi = await bacaBatasDeskripsi(db);
+		atur.targetLembar = Number(await db.getSetting("rapor_target_lembar")) || 2;
 		kop.value = await muatKop(db);
 	}
 	async function simpanPengaturan() {
@@ -387,6 +413,18 @@
 								<TanggalInput v-model="atur.tanggal" class="w-full" />
 							</UFormField>
 						</div>
+						<div v-if="jenis === 'nilai'" class="grid grid-cols-2 gap-3">
+							<UFormField label="Panjang maks. deskripsi" help="Per mapel. Berlaku juga untuk Dapodik.">
+								<USelect
+									:model-value="atur.maksDeskripsi"
+									:items="maksDeskripsiItems"
+									class="w-full"
+									@update:model-value="ubahMaksDeskripsi(Number($event))" />
+							</UFormField>
+							<UFormField label="Target maks. rapor" help="Diberi peringatan kalau lebih.">
+								<USelect v-model="atur.targetLembar" :items="targetLembarItems" class="w-full" />
+							</UFormField>
+						</div>
 						<USwitch v-model="atur.tandaTangan" label="Tampilkan nama & NIP kepala sekolah dan wali kelas" />
 						<USwitch v-if="jenis === 'pelengkap'" v-model="atur.pakaiKop" label="Pakai kop surat di halaman identitas sekolah" />
 						<USwitch
@@ -396,6 +434,19 @@
 						/>
 					</div>
 				</PanelCard>
+
+				<UAlert
+					v-if="lewatTarget.length"
+					color="warning"
+					variant="subtle"
+					icon="lucide:files"
+					:title="`${lewatTarget.length} rapor lebih dari ${atur.targetLembar} lembar`"
+					:description="`${lewatTarget.slice(0, 5).map(x => `${x.nama} (${x.lembar} lembar)`).join(', ')}${lewatTarget.length > 5 ? `, dan ${lewatTarget.length - 5} lainnya` : ''}. Turunkan Panjang maks. deskripsi di Pengaturan Cetak, atau persingkat catatan wali kelas.`"
+				/>
+				<p v-else-if="jenis === 'nilai' && lembarTerbanyak" class="flex items-center gap-1.5 text-xs text-muted">
+					<UIcon name="lucide:files" class="size-3.5" />
+					Semua rapor muat dalam {{ lembarTerbanyak }} lembar (target {{ atur.targetLembar }}).
+				</p>
 
 				<UAlert
 					v-if="peringatanUmum.length"
@@ -555,6 +606,25 @@
 				Kelas ini belum punya siswa.
 			</p>
 		</PanelCard>
+	</div>
+
+	<!-- Penghitung lembar: rapor tiap siswa dirender di luar layar (tidak terlihat, tidak tercetak)
+		hanya untuk mengetahui jumlah lembarnya. -->
+	<div
+		v-if="jenis === 'nilai' && data && cakupan !== 'semua'"
+		class="pointer-events-none fixed top-0 -left-[100000px] print:hidden"
+		aria-hidden="true">
+		<RaporLembar
+			v-for="s in dicetak"
+			:key="`${s.id}:${atur.maksDeskripsi}`"
+			:data="data"
+			:siswa="s"
+			:tempat="atur.tempat"
+			:tanggal="atur.tanggal"
+			:tanda-tangan="atur.tandaTangan"
+			:kertas="ukuranKertas"
+			@halaman="jumlahLembar[s.id] = $event"
+		/>
 	</div>
 
 	<!-- Isi yang benar-benar dicetak: hanya tampil saat mencetak, satu rapor per halaman baru. -->

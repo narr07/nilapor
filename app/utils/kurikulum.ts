@@ -97,14 +97,22 @@ function joinTp(list: string[]) {
 export const ATURAN_DESKRIPSI = "minimal 1 TP tercapai (✓) dan 1 TP perlu bantuan (!)";
 
 // Kolom ket_kognitif di Dapodik varchar(300): deskripsi yang lebih panjang ditolak saat dikirim.
-// 1 ✓ + 1 ! selalu muat (TP maks. 100 karakter); centang lebih banyak bisa melewati batas.
+// Admin boleh menurunkan batasnya (pengaturan "deskripsi_maks") supaya rapor cetak tidak terlalu
+// banyak lembar; rapor cetak dan Dapodik memakai kalimat yang sama.
 export const DESKRIPSI_MAX = 300;
+export const DESKRIPSI_MIN = 150;
 export const deskripsiSah = (optimal: readonly unknown[], perlu: readonly unknown[]) => optimal.length >= 1 && perlu.length >= 1;
 
-// Deskripsi capaian kompetensi dari centang TP, satu kalimat sesuai EYD:
-// "Menunjukkan penguasaan yang baik dalam a, b, dan c, serta perlu bantuan dalam d."
-// Huruf awal kapital, bagian TP perlu bantuan disambung "serta", diakhiri titik.
-export function deskripsiCapaian(optimal: string[], perlu: string[]): string {
+export function batasDeskripsi(nilai: unknown) {
+	const n = Math.round(Number(nilai));
+	return Number.isFinite(n) && n > 0 ? Math.min(DESKRIPSI_MAX, Math.max(DESKRIPSI_MIN, n)) : DESKRIPSI_MAX;
+}
+
+export async function bacaBatasDeskripsi(db: { getSetting: (k: string) => Promise<string | null | undefined> }) {
+	return batasDeskripsi(await db.getSetting("deskripsi_maks"));
+}
+
+function kalimatCapaian(optimal: string[], perlu: string[]) {
 	const capai = joinTp(optimal);
 	const bantu = joinTp(perlu);
 	if (capai && bantu)
@@ -112,4 +120,36 @@ export function deskripsiCapaian(optimal: string[], perlu: string[]): string {
 	if (capai)
 		return `Menunjukkan penguasaan yang baik dalam ${capai}.`;
 	return bantu ? `Perlu bantuan dalam ${bantu}.` : "";
+}
+
+// Deskripsi capaian kompetensi dari centang TP, satu kalimat sesuai EYD:
+// "Menunjukkan penguasaan yang baik dalam a, b, dan c, serta perlu bantuan dalam d."
+// Huruf awal kapital, bagian TP perlu bantuan disambung "serta", diakhiri titik.
+// Disusun dari TP utuh (tidak pernah dipotong di tengah): TP ✓ pertama dan TP ! pertama selalu
+// masuk, lalu TP berikutnya (✓ dulu, lalu !, sesuai urutan) ditambahkan selama kalimatnya masih
+// muat dalam batas. TP yang tidak muat dilewati seluruhnya dan dihitung di "terlewat".
+export function susunDeskripsi(optimal: string[], perlu: string[], maks = DESKRIPSI_MAX) {
+	const o = optimal.map(tpDalamKalimat).filter(Boolean);
+	const p = perlu.map(tpDalamKalimat).filter(Boolean);
+	const pakaiO = o.slice(0, 1);
+	const pakaiP = p.slice(0, 1);
+	for (const t of o.slice(1)) {
+		if (kalimatCapaian([...pakaiO, t], pakaiP).length <= maks)
+			pakaiO.push(t);
+	}
+	for (const t of p.slice(1)) {
+		if (kalimatCapaian(pakaiO, [...pakaiP, t]).length <= maks)
+			pakaiP.push(t);
+	}
+	const teks = kalimatCapaian(pakaiO, pakaiP);
+	return { teks, terlewat: o.length + p.length - pakaiO.length - pakaiP.length, kepanjangan: teks.length > maks };
+}
+
+export const deskripsiCapaian = (optimal: string[], perlu: string[], maks = DESKRIPSI_MAX) => susunDeskripsi(optimal, perlu, maks).teks;
+
+// Urutkan teks TP mengikuti urutan TP (bukan urutan guru mencentang), supaya deskripsi di
+// Input Nilai, rapor cetak, dan Dapodik selalu sama.
+export function teksTpUrut(ids: number[], tp: Map<number, { deskripsi: string, urutan: number }>) {
+	return ids.map(id => ({ id, t: tp.get(id) })).filter(x => x.t)
+		.sort((a, b) => a.t!.urutan - b.t!.urutan || a.id - b.id).map(x => x.t!.deskripsi);
 }

@@ -65,17 +65,18 @@
 			);
 			const tpIds = [...new Set(rows.flatMap(r => [...JSON.parse(r.tp_optimal), ...JSON.parse(r.tp_perlu)] as number[]))];
 			const tp = tpIds.length
-				? await db.query<{ id: number, deskripsi: string }>(`SELECT id, deskripsi FROM tujuan_pembelajaran WHERE id IN (${tpIds.map(() => "?").join(",")})`, tpIds)
+				? await db.query<{ id: number, deskripsi: string, urutan: number }>(`SELECT id, deskripsi, urutan FROM tujuan_pembelajaran WHERE id IN (${tpIds.map(() => "?").join(",")})`, tpIds)
 				: [];
+			const maksDeskripsi = await bacaBatasDeskripsi(db);
 			if (nomor !== permintaan)
 				return;
-			const teks = new Map(tp.map(t => [t.id, t.deskripsi]));
-			const ambil = (json: string) => (JSON.parse(json) as number[]).map(id => teks.get(id)).filter((t): t is string => !!t);
+			const teks = new Map(tp.map(t => [t.id, t]));
+			const ambil = (json: string) => teksTpUrut(JSON.parse(json) as number[], teks);
 			const map = new Map<string, Baris>();
 			for (const r of rows) {
 				if (!map.has(r.kode))
 					map.set(r.kode, { kode: r.kode, nama: r.nama, sel: {} });
-				map.get(r.kode)!.sel[r.semester_id] = { nilai: r.nilai, deskripsi: deskripsiCapaian(ambil(r.tp_optimal), ambil(r.tp_perlu)), kelas: r.kelas };
+				map.get(r.kode)!.sel[r.semester_id] = { nilai: r.nilai, deskripsi: deskripsiCapaian(ambil(r.tp_optimal), ambil(r.tp_perlu), maksDeskripsi), kelas: r.kelas };
 			}
 			semester.value = [...new Set(rows.map(r => r.semester_id))].sort();
 			baris.value = [...map.values()];
