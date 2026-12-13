@@ -170,6 +170,39 @@
 		siswa.value.forEach(s => setCapaian(s, d, v));
 	}
 
+	// Isi cepat satu kegiatan: semua siswa × semua kolom. hanyaKosong = yang sudah dinilai tidak diubah.
+	async function isiSemua(v: number | undefined, hanyaKosong = false) {
+		const cols = kolom.value;
+		const terisi = siswa.value.reduce((n, s) => n + cols.filter(c => capaianOf(s, c.kunci)).length, 0);
+		const label = CAPAIAN.find(c => c.value === v)?.label;
+		if (!hanyaKosong && terisi) {
+			const ok = await swal.confirm(
+				v ? `Isi semua dengan "${label}"?` : "Kosongkan semua capaian?",
+				`${terisi} capaian yang sudah diisi di kegiatan "${keg.value?.nama}" akan ${v ? "ditimpa" : "dihapus"}. Gunakan "Isi yang kosong saja" kalau ingin mempertahankannya.`,
+				v ? "Timpa Semua" : "Kosongkan"
+			);
+			if (!ok)
+				return;
+		}
+		let n = 0;
+		for (const s of siswa.value) {
+			for (const c of cols) {
+				if (hanyaKosong && capaianOf(s, c.kunci))
+					continue;
+				setCapaian(s, c.kunci, v);
+				n++;
+			}
+		}
+		toast.add({ title: v ? `${n} capaian diisi "${label}"` : "Capaian dikosongkan", description: "Ubah siswa tertentu dengan mengeklik tombolnya.", color: "success" });
+	}
+	const menuIsiCepat = computed(() => [
+		[{ type: "label" as const, label: "Semua siswa, semua dimensi" },
+			...CAPAIAN.map(c => ({ label: c.label, icon: "lucide:check-check", onSelect: () => isiSemua(c.value) }))],
+		[{ type: "label" as const, label: "Isi yang kosong saja" },
+			...CAPAIAN.map(c => ({ label: c.label, icon: "lucide:square-dashed", onSelect: () => isiSemua(c.value, true) }))],
+		[{ label: "Kosongkan semua", icon: "lucide:eraser", color: "error" as const, onSelect: () => isiSemua(undefined) }]
+	]);
+
 	function setDeskripsi(s: Siswa, teks: string) {
 		s.deskripsi = teks.slice(0, DESKRIPSI_KOKU_MAX);
 		antre(`d:${s.id}`, `INSERT INTO rapor_siswa (semester_id, peserta_didik_id, rombongan_belajar_id, kokurikuler, updated_at)
@@ -321,6 +354,15 @@
 						:items="tabs"
 						:content="false" />
 					<div class="ms-auto flex gap-2">
+						<UDropdownMenu :items="menuIsiCepat" :content="{ align: 'end' }">
+							<UButton
+								size="sm"
+								icon="lucide:zap"
+								trailing-icon="lucide:chevron-down"
+								:disabled="!siswa.length">
+								Isi cepat
+							</UButton>
+						</UDropdownMenu>
 						<UButton
 							size="sm"
 							variant="subtle"
@@ -416,7 +458,7 @@
 					</table>
 				</div>
 				<p class="text-xs text-muted">
-					Klik kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi satu kelas sekaligus. Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
+					Klik kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi satu kolom sekaligus, atau tombol Isi cepat untuk semua dimensi sekaligus. Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
 					Deskripsi kosong = kalimat otomatis (tulisan abu-abu) dari semua kegiatan; tulis sendiri kalau ingin mengubahnya.
 				</p>
 			</template>
