@@ -46,7 +46,8 @@
 
 	// Kelas yang belum punya kegiatan → peringatan (bagian kokurikuler rapornya akan kosong).
 	const tanpaKegiatan = computed(() => tingkatAda.value.filter(t => !kegiatan.value.some(k => k.tingkat.includes(t))));
-	const temaSaran = computed(() => [...new Set(kegiatan.value.map(k => k.tema).filter((t): t is string => !!t))]);
+	const temaDipakai = computed(() => [...new Set(kegiatan.value.map(k => k.tema).filter((t): t is string => !!t))]);
+	const temaSaran = computed(() => [...new Set([...temaDipakai.value, ...Object.values(TEMA_CONTOH)])]);
 
 	// ===== Form tambah/ubah =====
 	const buka = ref(false);
@@ -62,8 +63,28 @@
 	const valid = computed(() => !Object.values(errors.value).some(Boolean));
 	const err = (k: keyof typeof errors.value) => (dicoba.value ? errors.value[k] : undefined);
 
+	// ===== Bank contoh: isi cepat nama, tema, tujuan, dan dimensi; tetap bisa diubah =====
+	const contohDipilih = ref<string>();
+	const itemsContoh = computed(() => contohUntukKelas(form.tingkat).map(x => ({
+		label: x.nama,
+		value: x.nama,
+		description: `${labelKelasContoh(x.kelas)} · ${x.tema}`,
+		tujuan: x.tujuan
+	})));
+	function pakaiContoh(nama: string | undefined) {
+		const x = CONTOH_KOKURIKULER.find(c => c.nama === nama);
+		if (!x)
+			return;
+		Object.assign(form, { nama: x.nama, tema: x.tema, tujuan: x.tujuan, dimensi: [...x.dimensi], sub: {} });
+		if (!form.tingkat.length) {
+			const ada = tingkatAda.value.length ? x.kelas.filter(k => tingkatAda.value.includes(k)) : x.kelas;
+			form.tingkat = ada.length ? ada : [...x.kelas];
+		}
+	}
+
 	function tambah() {
-		Object.assign(form, { id: 0, nama: "", tema: temaSaran.value[0] ?? "", tujuan: "", tingkat: [...tanpaKegiatan.value], dimensi: [], sub: {} });
+		contohDipilih.value = undefined;
+		Object.assign(form, { id: 0, nama: "", tema: temaDipakai.value[0] ?? "", tujuan: "", tingkat: [...tanpaKegiatan.value], dimensi: [], sub: {} });
 		dicoba.value = false;
 		buka.value = true;
 	}
@@ -202,6 +223,23 @@
 		<UModal v-model:open="buka" :title="form.id ? 'Ubah Kegiatan' : 'Tambah Kegiatan'" :ui="{ content: 'max-w-xl' }">
 			<template #body>
 				<form class="space-y-4" @submit.prevent="simpan">
+					<UFormField
+						v-if="!form.id"
+						label="Ambil dari contoh (opsional)"
+						:help="`${itemsContoh.length} contoh ${form.tingkat.length ? `untuk kelas ${[...form.tingkat].sort().join(', ')}` : 'semua kelas'}. Setelah dipilih, isian di bawah tetap bisa diubah.`"
+					>
+						<USelectMenu
+							v-model="contohDipilih"
+							:items="itemsContoh"
+							value-key="value"
+							:filter-fields="['label', 'description', 'tujuan']"
+							:search-input="{ placeholder: 'Cari nama, tema, atau tujuan…' }"
+							placeholder="Pilih contoh kegiatan…"
+							icon="lucide:lightbulb"
+							:ui="{ content: 'min-w-96' }"
+							class="w-full"
+							@update:model-value="pakaiContoh" />
+					</UFormField>
 					<UFormField label="Nama kegiatan" :error="err('nama')" required>
 						<UInput
 							v-model="form.nama"

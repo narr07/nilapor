@@ -47,7 +47,8 @@ export const dimensiDariKunci = (kunci: string) => kunci.split("::")[0]!;
 
 export const DESKRIPSI_KOKU_MAX = 600;
 
-const gabung = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} dan ${xs.at(-1)}`);
+// EYD: "a dan b", "a, b, dan c".
+const gabung = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : xs.length === 2 ? `${xs[0]} dan ${xs[1]}` : `${xs.slice(0, -1).join(", ")}, dan ${xs.at(-1)}`);
 
 // "Dani menunjukkan capaian mahir dalam kreativitas dan kolaborasi, cakap dalam kemandirian, serta
 // berkembang dalam komunikasi melalui kegiatan Pasar Sekolah." Satu dimensi dinilai di beberapa
