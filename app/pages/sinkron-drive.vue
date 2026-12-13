@@ -1,0 +1,366 @@
+<script setup lang="ts">
+	import { invoke } from "@tauri-apps/api/core";
+
+	// Sinkron lewat Google Drive (tanpa admin standby): admin membuat Paket Guru terenkripsi dan
+	// mengunggahnya ke folder Drive publik, guru menarik dari link itu, lalu mengunggah File Kiriman
+	// ke folder Kiriman. Admin menarik kiriman di sini, melihat pratinjau, lalu menerapkannya.
+	// Pasangannya di Rust: src-tauri/src/drive.rs.
+
+	interface HasilPaket { path: string, guru: number, lewati: string[], lemah: string[], dibuat: string, ukuran: number }
+	interface Kiriman { id: string, guru?: string, jenis?: string, dibuat?: string, ringkasan?: string, status: "baru" | "lama" | "sudah" | "gagal", pesan?: string, file?: string }
+
+	const db = useDb();
+	const swal = useSwal();
+	const toast = useToast();
+	const { session } = useAuth();
+
+	const atur = reactive({ kode: "", paketUrl: "", kirimanUrl: "" });
+	const paket = ref<HasilPaket>();
+	const membuat = ref(false);
+	const memeriksa = ref(false);
+	const menerapkan = ref(false);
+	const kiriman = ref<Kiriman[]>([]);
+	const dipilih = ref<string[]>([]);
+
+	// Tanpa huruf/angka yang mirip (O/0, I/1, L) supaya tidak salah ketik.
+	function kodeBaru() {
+		const abjad = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+		const acak = crypto.getRandomValues(new Uint32Array(12));
+		const s = Array.from(acak, n => abjad[n % abjad.length]).join("");
+		return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
+	}
+
+	onMounted(async () => {
+		atur.kode = (await db.getSetting("drive_kode_admin")) ?? "";
+		atur.paketUrl = (await db.getSetting("drive_paket_url")) ?? "";
+		atur.kirimanUrl = (await db.getSetting("drive_kiriman_url_admin")) ?? "";
+		if (!atur.kode) {
+			atur.kode = kodeBaru();
+			await db.setSetting("drive_kode_admin", atur.kode);
+		}
+	});
+
+	const simpanLink = (k: "drive_paket_url" | "drive_kiriman_url_admin", v: string) => db.setSetting(k, v.trim());
+	const linkDrive = (v: string) => !v.trim() || /^https:\/\/drive\.google\.com\//.test(v.trim());
+
+	async function gantiKode() {
+		const ok = await swal.confirm(
+			"Buat Kode Paket baru?",
+			"Paket dan file kiriman yang dibuat dengan kode lama tidak bisa dibuka lagi. Setelah ini buat paket ulang, unggah, dan kirim kode baru ke guru.",
+			"Buat Kode Baru"
+		);
+		if (!ok)
+			return;
+		atur.kode = kodeBaru();
+		await db.setSetting("drive_kode_admin", atur.kode);
+		paket.value = undefined;
+	}
+
+	async function salin(text: string, label: string) {
+		await navigator.clipboard.writeText(text);
+		toast.add({ title: `${label} disalin`, color: "success", icon: "lucide:copy-check" });
+	}
+
+	async function bukaFolder(url: string) {
+		try {
+			await invoke("drive_buka_folder", { url });
+		}
+		catch (e) {
+			swal.error("Gagal membuka folder", pesanError(e));
+		}
+	}
+
+	async function buatPaket() {
+		if (!atur.kirimanUrl.trim()) {
+			swal.error("Link folder Kiriman belum diisi", "Guru perlu tahu ke mana mengunggah file kirimannya. Buat foldernya dulu (lihat petunjuk), lalu tempel link-nya.");
+			return;
+		}
+		membuat.value = true;
+		try {
+			paket.value = await invoke<HasilPaket>("drive_buat_paket", { kode: atur.kode, kirimanUrl: atur.kirimanUrl.trim() });
+			await invoke("reveal_file", { path: paket.value.path }).catch(() => {});
+			if (atur.paketUrl)
+				await bukaFolder(atur.paketUrl);
+		}
+		catch (e) {
+			swal.error("Gagal membuat paket", pesanError(e));
+		}
+		finally {
+			membuat.value = false;
+		}
+	}
+
+	const pesanGuru = computed(() => [
+		`*Data rapor ${session.value?.sekolahNama ?? ""} lewat Google Drive*`,
+		"Buka NILAPOR di laptop → Laptop guru? Tarik data (atau menu Sinkron ke Admin) → pilih Google Drive, lalu isi:",
+		`Link: ${atur.paketUrl || "(link folder Paket)"}`,
+		"Kode Paket: dikirim terpisah oleh operator",
+		"Login pakai username & password guru masing-masing.",
+		"",
+		"Setelah nilai lengkap, tekan Buat File Kiriman lalu unggah filenya ke folder Kiriman yang terbuka di browser."
+	].join("\n"));
+
+	// ===== Kiriman guru =====
+	async function periksa(files?: [string, number[]][]) {
+		memeriksa.value = true;
+		try {
+			kiriman.value = await invoke<Kiriman[]>("drive_periksa_kiriman", {
+				kode: atur.kode,
+				url: files ? null : atur.kirimanUrl.trim(),
+				files: files ?? null
+			});
+			dipilih.value = kiriman.value.filter(k => k.status === "baru").map(k => k.id);
+			if (!kiriman.value.length)
+				toast.add({ title: "Belum ada file kiriman", description: "Folder Kiriman masih kosong.", color: "neutral" });
+		}
+		catch (e) {
+			swal.error("Gagal memeriksa kiriman", pesanError(e));
+		}
+		finally {
+			memeriksa.value = false;
+		}
+	}
+
+	const fileInput = ref<HTMLInputElement>();
+	async function pilihFile(e: Event) {
+		const el = e.target as HTMLInputElement;
+		const files = [...(el.files ?? [])];
+		el.value = "";
+		if (files.length)
+			await periksa(await Promise.all(files.map(async f => [f.name, Array.from(new Uint8Array(await f.arrayBuffer()))] as [string, number[]])));
+	}
+
+	async function terapkan() {
+		if (!dipilih.value.length)
+			return;
+		menerapkan.value = true;
+		try {
+			const hasil = await invoke<{ id: string, ok: boolean, pesan: string | null }[]>("drive_terapkan", { ids: dipilih.value });
+			const gagal = hasil.filter(h => !h.ok);
+			const nama = (id: string) => kiriman.value.find(k => k.id === id);
+			for (const h of hasil) {
+				const k = nama(h.id);
+				if (k)
+					Object.assign(k, h.ok ? { status: "sudah", pesan: undefined } : { status: "gagal", pesan: h.pesan ?? "Gagal" });
+			}
+			dipilih.value = [];
+			await swal.fire({
+				type: gagal.length ? "warning" : "success",
+				title: "Kiriman diterapkan",
+				text: `${hasil.length - gagal.length} kiriman masuk ke data admin.${gagal.length ? `\n\n${gagal.length} gagal:\n${gagal.slice(0, 8).map(g => `• ${nama(g.id)?.guru ?? ""}: ${g.pesan}`).join("\n")}` : ""}`
+			});
+		}
+		catch (e) {
+			swal.error("Gagal menerapkan", pesanError(e));
+		}
+		finally {
+			menerapkan.value = false;
+		}
+	}
+
+	const STATUS: Record<Kiriman["status"], { label: string, color: "primary" | "neutral" | "success" | "error", tip: string }> = {
+		baru: { label: "Baru", color: "primary", tip: "Belum pernah diterapkan" },
+		lama: { label: "Versi lama", color: "neutral", tip: "Sudah ada kiriman yang lebih baru dari guru ini untuk kelas/mapel yang sama. Jangan diterapkan supaya data baru tidak tertimpa." },
+		sudah: { label: "Sudah masuk", color: "success", tip: "File ini sudah pernah diterapkan" },
+		gagal: { label: "Ditolak", color: "error", tip: "File tidak bisa dibuka atau tidak lolos pemeriksaan" }
+	};
+	const JENIS: Record<string, string> = { "kirim": "Nilai mapel", "kirim-walas": "Wali kelas", "kirim-ekskul": "Ekskul" };
+	const toggle = (id: string) => (dipilih.value = dipilih.value.includes(id) ? dipilih.value.filter(x => x !== id) : [...dipilih.value, id]);
+</script>
+
+<template>
+	<ErPage id="sinkron-drive" title="Sinkron lewat Google Drive">
+		<div class="space-y-6">
+			<UAlert
+				color="neutral"
+				variant="subtle"
+				icon="lucide:info"
+				title="Tanpa laptop admin standby"
+				description="Paket untuk guru dan kiriman dari guru dititipkan di Google Drive dalam bentuk file terenkripsi. Tanpa Kode Paket file itu tidak bisa dibuka, dan kiriman yang dipalsukan atau diubah orang lain akan ditolak. Sesi Online tetap bisa dipakai kapan saja."
+			/>
+
+			<PanelCard title="Pengaturan" icon="lucide:settings" description="Sekali saja di awal semester">
+				<div class="space-y-4">
+					<details class="rounded-md border border-default p-3 text-sm">
+						<summary class="cursor-pointer font-medium">
+							Cara menyiapkan dua folder di Google Drive
+						</summary>
+						<ol class="mt-2 list-decimal space-y-1 ps-5 text-muted">
+							<li>Buat folder <b>NILAPOR Paket</b>. Bagikan → Akses umum: <b>Siapa saja yang memiliki link</b>, peran <b>Pelihat</b>. Salin link-nya ke kolom di bawah.</li>
+							<li>Buat folder <b>NILAPOR Kiriman</b>. Bagikan → <b>Siapa saja yang memiliki link</b>, peran <b>Editor</b>, supaya guru bisa mengunggah. Salin link-nya juga.</li>
+							<li>Guru harus masuk ke akun Google di browser saat mengunggah. Nama pengunggah tercatat di Drive.</li>
+							<li>Isi kedua folder terenkripsi, tetapi tetap jangan bagikan link-nya di grup umum.</li>
+						</ol>
+					</details>
+					<div class="grid gap-4 md:grid-cols-2">
+						<UFormField label="Link folder Paket" :error="linkDrive(atur.paketUrl) ? undefined : 'Harus link Google Drive (drive.google.com)'">
+							<UInput
+								v-model="atur.paketUrl"
+								icon="lucide:folder-down"
+								placeholder="drive.google.com/drive/folders/…"
+								class="w-full"
+								@change="simpanLink('drive_paket_url', atur.paketUrl)" />
+						</UFormField>
+						<UFormField label="Link folder Kiriman" :error="linkDrive(atur.kirimanUrl) ? undefined : 'Harus link Google Drive (drive.google.com)'">
+							<UInput
+								v-model="atur.kirimanUrl"
+								icon="lucide:folder-up"
+								placeholder="drive.google.com/drive/folders/…"
+								class="w-full"
+								@change="simpanLink('drive_kiriman_url_admin', atur.kirimanUrl)" />
+						</UFormField>
+					</div>
+					<UFormField label="Kode Paket" help="Berikan ke guru terpisah dari link (misalnya lewat pesan pribadi). Siapa pun yang punya link + kode bisa mencoba membuka paket.">
+						<div class="flex flex-wrap gap-2">
+							<UInput
+								:model-value="atur.kode"
+								readonly
+								icon="lucide:key-round"
+								class="w-56 font-mono" />
+							<UButton
+								variant="soft"
+								icon="lucide:copy"
+								@click="salin(atur.kode, 'Kode Paket')">
+								Salin
+							</UButton>
+							<UButton
+								variant="ghost"
+								color="neutral"
+								icon="lucide:refresh-cw"
+								@click="gantiKode">
+								Buat Kode Baru
+							</UButton>
+						</div>
+					</UFormField>
+				</div>
+			</PanelCard>
+
+			<PanelCard title="1. Buat Paket Guru" icon="lucide:package" description="Ulangi setiap ada perubahan data dari admin (TP, pembelajaran, akun guru, kunci dibuka)">
+				<div class="space-y-3">
+					<div class="flex flex-wrap items-center gap-2">
+						<UButton icon="lucide:package-plus" :loading="membuat" @click="buatPaket">
+							Buat Paket Guru
+						</UButton>
+						<UButton
+							v-if="atur.paketUrl"
+							variant="soft"
+							icon="lucide:folder-down"
+							@click="bukaFolder(atur.paketUrl)">
+							Buka folder Paket
+						</UButton>
+					</div>
+					<template v-if="paket">
+						<UAlert
+							color="success"
+							variant="subtle"
+							icon="lucide:check"
+							:title="`Paket untuk ${paket.guru} guru dibuat ${paket.dibuat} (${Math.ceil(paket.ukuran / 1024)} KB)`"
+							:description="`File: ${paket.path}. Unggah ke folder Paket. Kalau sudah ada paket lama, klik kanan file lama → Kelola versi → Upload versi baru (link tetap sama), atau hapus yang lama.`"
+						/>
+						<UAlert
+							v-if="paket.lemah.length"
+							color="warning"
+							variant="subtle"
+							icon="lucide:shield-alert"
+							:title="`${paket.lemah.length} guru masih memakai password yang mudah ditebak`"
+							:description="`${paket.lemah.join(', ')}. Ganti password mereka di menu Pengguna lalu buat paket ulang, supaya isi paket tidak bisa dibuka dengan coba-coba.`"
+						/>
+						<UAlert
+							v-if="paket.lewati.length"
+							color="warning"
+							variant="subtle"
+							icon="lucide:user-x"
+							title="Tidak ikut paket"
+							:description="`${paket.lewati.join(', ')}: akun belum punya password yang valid.`"
+						/>
+					</template>
+				</div>
+			</PanelCard>
+
+			<PanelCard title="Pesan untuk grup guru" icon="lucide:send">
+				<pre class="whitespace-pre-wrap rounded-md bg-elevated p-3 text-sm">{{ pesanGuru }}</pre>
+				<UButton
+					class="mt-2"
+					variant="soft"
+					icon="lucide:copy"
+					@click="salin(pesanGuru, 'Pesan')">
+					Salin Pesan
+				</UButton>
+			</PanelCard>
+
+			<PanelCard title="2. Tarik Kiriman Guru" icon="lucide:inbox" description="File dari folder Kiriman dibuka dan diperiksa dulu. Data admin baru berubah setelah Anda menekan Terapkan.">
+				<div class="space-y-3">
+					<div class="flex flex-wrap items-center gap-2">
+						<UButton
+							icon="lucide:cloud-download"
+							:loading="memeriksa"
+							:disabled="!atur.kirimanUrl"
+							@click="periksa()">
+							Periksa folder Kiriman
+						</UButton>
+						<UButton
+							variant="soft"
+							icon="lucide:file-up"
+							:disabled="memeriksa"
+							@click="fileInput?.click()">
+							Pilih file kiriman
+						</UButton>
+						<input
+							ref="fileInput"
+							type="file"
+							accept=".nilapor"
+							multiple
+							class="hidden"
+							aria-label="Pilih file kiriman NILAPOR"
+							@change="pilihFile">
+						<UButton
+							v-if="atur.kirimanUrl"
+							variant="ghost"
+							icon="lucide:folder-up"
+							@click="bukaFolder(atur.kirimanUrl)">
+							Buka folder Kiriman
+						</UButton>
+					</div>
+
+					<ul v-if="kiriman.length" class="divide-y divide-default rounded-md border border-default">
+						<li v-for="k in kiriman" :key="k.id" class="flex items-start gap-3 p-3 text-sm">
+							<UCheckbox
+								:model-value="dipilih.includes(k.id)"
+								:disabled="k.status === 'gagal' || k.status === 'sudah'"
+								:aria-label="`Pilih kiriman ${k.guru ?? k.file}`"
+								class="mt-0.5"
+								@update:model-value="toggle(k.id)" />
+							<div class="min-w-0 flex-1">
+								<p class="font-medium">
+									{{ k.guru ?? k.file ?? "File tanpa nama" }}
+									<span v-if="k.jenis" class="font-normal text-muted">· {{ JENIS[k.jenis] ?? k.jenis }} · dibuat {{ k.dibuat }}</span>
+								</p>
+								<p v-if="k.ringkasan" class="text-muted">
+									{{ k.ringkasan }}
+								</p>
+								<p v-if="k.pesan" class="text-error">
+									{{ k.pesan }}
+								</p>
+							</div>
+							<UTooltip :text="STATUS[k.status].tip">
+								<UBadge :color="STATUS[k.status].color" variant="subtle">
+									{{ STATUS[k.status].label }}
+								</UBadge>
+							</UTooltip>
+						</li>
+					</ul>
+					<div v-if="kiriman.length" class="flex items-center justify-end gap-2">
+						<span class="text-xs text-muted">{{ dipilih.length }} dipilih</span>
+						<UButton
+							icon="lucide:check-check"
+							:loading="menerapkan"
+							:disabled="!dipilih.length"
+							@click="terapkan">
+							Terapkan ke Data Admin
+						</UButton>
+					</div>
+				</div>
+			</PanelCard>
+		</div>
+	</ErPage>
+</template>

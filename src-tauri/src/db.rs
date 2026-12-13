@@ -52,6 +52,20 @@ pub fn siapkan(conn: &Connection) -> Result<(), String> {
 	add_column(conn, "kokurikuler_kegiatan", "subdimensi", "TEXT NOT NULL DEFAULT '{}'").map_err(e)?;
 	// Mapel ikut transkrip nilai ijazah atau tidak (padanan "Mapel Transkrip" di e-Rapor).
 	add_column(conn, "mapel_rapor", "transkrip", "INTEGER NOT NULL DEFAULT 1").map_err(e)?;
+	// Kiriman guru lewat Google Drive yang sudah diterapkan (supaya file lama tidak menimpa yang baru).
+	conn.execute_batch(
+		"CREATE TABLE IF NOT EXISTS drive_kiriman (
+			id TEXT PRIMARY KEY,
+			username TEXT NOT NULL,
+			jenis TEXT NOT NULL,
+			target TEXT NOT NULL,
+			dibuat TEXT NOT NULL,
+			diproses_at TEXT NOT NULL,
+			hasil TEXT
+		);
+		CREATE INDEX IF NOT EXISTS idx_drive_kiriman_target ON drive_kiriman(username, jenis, target);",
+	)
+	.map_err(e)?;
 	seed_admin(conn)?;
 	// Aplikasi desktop baru dibuka = belum ada yang login. Tanpa ini, akun yang aplikasinya
 	// ditutup tanpa Keluar akan tercatat "online" selamanya.

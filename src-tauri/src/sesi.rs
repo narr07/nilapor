@@ -55,7 +55,7 @@ pub struct SesiInfo {
 	log: Vec<LogItem>,
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
 	// Jam lokal dari SQLite supaya sama dengan kolom waktu lain di database.
 	rusqlite::Connection::open_in_memory()
 		.and_then(|c| c.query_row("SELECT datetime('now','localtime')", [], |r| r.get(0)))
@@ -325,9 +325,9 @@ struct Auth {
 	password: String,
 }
 
-struct Guru {
-	nama: String,
-	ptk_id: String,
+pub(crate) struct Guru {
+	pub(crate) nama: String,
+	pub(crate) ptk_id: String,
 }
 
 // Cek PIN sesi + akun guru. Terlalu banyak gagal = sesi ditutup otomatis.
@@ -378,7 +378,7 @@ async fn auth(app: &AppHandle, a: &Auth) -> Result<Guru, (StatusCode, Json<Value
 	Ok(Guru { nama, ptk_id })
 }
 
-fn semester_aktif(conn: &rusqlite::Connection) -> Option<String> {
+pub(crate) fn semester_aktif(conn: &rusqlite::Connection) -> Option<String> {
 	conn.query_row(
 		"SELECT semester_id FROM pembelajaran_rapor GROUP BY semester_id ORDER BY semester_id DESC LIMIT 1",
 		[],
@@ -423,11 +423,11 @@ const ROMBEL_GURU: &str = "(SELECT rombongan_belajar_id FROM pembelajaran_rapor 
 	UNION SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ?1 AND semester_id = ?2 AND jenis_rombel IN ('1', '51')
 	UNION SELECT k.rombongan_belajar_id FROM anggota_rombel k JOIN rombel rk ON rk.rombongan_belajar_id = k.rombongan_belajar_id AND rk.jenis_rombel = '1'
 		WHERE rk.semester_id = ?2 AND k.peserta_didik_id IN (SELECT a.peserta_didik_id FROM anggota_rombel a JOIN rombel e USING (rombongan_belajar_id)
-			WHERE e.ptk_id = ?1 AND e.semester_id = ?2 AND e.jenis_rombel = '51'))
+			WHERE e.ptk_id = ?1 AND e.semester_id = ?2 AND e.jenis_rombel = '51')
 	UNION SELECT x.rombongan_belajar_id FROM anggota_rombel x JOIN rombel ex ON ex.rombongan_belajar_id = x.rombongan_belajar_id AND ex.jenis_rombel = '51'
 		WHERE ex.semester_id = ?2 AND x.peserta_didik_id IN (SELECT a.peserta_didik_id FROM anggota_rombel a JOIN rombel w USING (rombongan_belajar_id) WHERE w.ptk_id = ?1 AND w.semester_id = ?2 AND w.jenis_rombel = '1'))";
 
-fn build_paket(conn: &rusqlite::Connection, ptk_id: &str, sem: &str) -> Result<Value, String> {
+pub(crate) fn build_paket(conn: &rusqlite::Connection, ptk_id: &str, sem: &str) -> Result<Value, String> {
 	let p = [Value::from(ptk_id), Value::from(sem)];
 	let q = |sql: &str| db::query(conn, sql, &p).map(Value::from);
 	let q0 = |sql: &str| db::query(conn, sql, &[]).map(Value::from);
@@ -500,7 +500,7 @@ struct NilaiIn {
 }
 
 #[derive(Deserialize)]
-struct KirimReq {
+pub(crate) struct KirimReq {
 	#[serde(flatten)]
 	auth: Auth,
 	semester_id: String,
@@ -528,7 +528,7 @@ async fn api_kirim(State(app): State<AppHandle>, Json(req): Json<KirimReq>) -> A
 	}
 }
 
-fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimReq) -> Result<Value, String> {
+pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimReq) -> Result<Value, String> {
 	let tx = conn.transaction().map_err(|e| e.to_string())?;
 	let e = |e: rusqlite::Error| e.to_string();
 
@@ -660,7 +660,7 @@ struct KokurikulerIn {
 }
 
 #[derive(Deserialize)]
-struct KirimWalasReq {
+pub(crate) struct KirimWalasReq {
 	#[serde(flatten)]
 	auth: Auth,
 	semester_id: String,
@@ -691,7 +691,7 @@ async fn api_kirim_walas(State(app): State<AppHandle>, Json(req): Json<KirimWala
 	}
 }
 
-fn simpan_walas(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimWalasReq) -> Result<Value, String> {
+pub(crate) fn simpan_walas(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimWalasReq) -> Result<Value, String> {
 	let tx = conn.transaction().map_err(|e| e.to_string())?;
 	let e = |e: rusqlite::Error| e.to_string();
 	// Hanya wali kelas rombel itu, di semester yang sama.
@@ -786,7 +786,7 @@ struct EkskulIn {
 }
 
 #[derive(Deserialize)]
-struct KirimEkskulReq {
+pub(crate) struct KirimEkskulReq {
 	#[serde(flatten)]
 	auth: Auth,
 	semester_id: String,
@@ -813,7 +813,7 @@ async fn api_kirim_ekskul(State(app): State<AppHandle>, Json(req): Json<KirimEks
 	}
 }
 
-fn simpan_ekskul(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimEkskulReq) -> Result<Value, String> {
+pub(crate) fn simpan_ekskul(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimEkskulReq) -> Result<Value, String> {
 	let tx = conn.transaction().map_err(|e| e.to_string())?;
 	let e = |e: rusqlite::Error| e.to_string();
 	// Hanya pembina ekskul itu, di semester yang sama.

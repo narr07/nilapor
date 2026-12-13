@@ -23,6 +23,13 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "proces
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 reqwest = { version = "0.12", features = ["json"] }
 bcrypt = "0.17"
+# Sinkron lewat Google Drive: paket & kiriman terenkripsi (AES-256-GCM, kunci dari Kode Paket).
+aes-gcm = "=0.10.3"
+pbkdf2 = "=0.12.2"
+sha2 = "=0.10.9"
+base64 = "=0.22.1"
+getrandom = "=0.2.17"
+flate2 = "=1.1.8"
 # Pembaruan aplikasi dari GitHub Releases; dikunci karena tauri =2.9.5.
 tauri-plugin-updater = "=2.9.0"
 tauri-plugin-process = "=2.3.1"
@@ -31,4 +38,11 @@ tauri-plugin-process = "=2.3.1"
 [profile.dev.package.bcrypt]
 opt-level = 3
 [profile.dev.package.blowfish]
+opt-level = 3
+# PBKDF2 Kode Paket (200 ribu putaran) juga lambat tanpa optimasi.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.aes-gcm]
 opt-level = 3

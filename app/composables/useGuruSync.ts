@@ -12,6 +12,9 @@ export interface KelasSiap {
 	terkirim: boolean
 }
 
+export type JalurSinkron = "langsung" | "drive";
+interface HasilTarik { guru: { nama: string, username: string, ptkId: string }, paket: Record<string, any[]> & { semesterId: string } }
+
 // Kolom yang boleh ditulis dari paket admin (dicocokkan supaya isi paket tidak bisa menyelipkan SQL).
 const KOLOM: Record<string, { cols: string[], key: string, update?: string[] }> = {
 	sekolah: { cols: ["sekolah_id", "npsn", "nama", "alamat", "kecamatan", "kabupaten_kota", "provinsi", "email", "kepsek_ptk_id"], key: "sekolah_id" },
@@ -47,17 +50,63 @@ export function useGuruSync() {
 		return (await db.getSetting("server_url")) ?? "";
 	}
 
+	async function jalur(): Promise<JalurSinkron> {
+		return (await db.getSetting("sync_jalur")) === "drive" ? "drive" : "langsung";
+	}
+
 	async function tarik(input: { url: string, pin: string, username: string, password: string }) {
 		const base = normalisasiLink(input.url);
-		const res = await invoke<{ guru: { nama: string, username: string, ptkId: string }, paket: Record<string, any[]> & { semesterId: string } }>(
+		const res = await invoke<HasilTarik>(
 			"http_post_json",
 			{ url: `${base}/api/tarik`, body: { pin: input.pin, username: input.username, password: input.password }, timeoutSecs: 90 }
 		);
+		const r = await terapkanPaket(res, input.password);
+		await db.setSetting("sync_jalur", "langsung");
+		await db.setSetting("server_url", base);
+		return r;
+	}
+
+	// Lewat Google Drive: paket terenkripsi dari admin (link file/folder Drive, atau file yang dipilih).
+	async function tarikDrive(input: { url: string, bytes?: number[], kode: string, username: string, password: string }) {
+		const res = await invoke<HasilTarik & { kirimanUrl: string, bsalt: string, cek: string, dibuat: string }>("drive_buka_paket", {
+			url: input.bytes ? null : input.url.trim(),
+			bytes: input.bytes ?? null,
+			kode: input.kode,
+			username: input.username,
+			password: input.password
+		});
+		const r = await terapkanPaket(res, input.password);
+		await db.setSetting("sync_jalur", "drive");
+		if (!input.bytes)
+			await db.setSetting("drive_url", input.url.trim());
+		await db.setSetting("drive_kode", input.kode.trim());
+		await db.setSetting("drive_bsalt", res.bsalt);
+		await db.setSetting("drive_cek", res.cek);
+		await db.setSetting("drive_kiriman_url", res.kirimanUrl ?? "");
+		await db.setSetting("drive_paket_dibuat", res.dibuat ?? "");
+		return r;
+	}
+
+	// File Kiriman terenkripsi di Downloads, lalu folder Kiriman Drive dibuka di browser.
+	async function buatKiriman(jenis: "kirim" | "kirim-walas" | "kirim-ekskul", body: Record<string, unknown>, password: string) {
+		const [kode, bsalt, cek, username, folder] = await Promise.all(
+			["drive_kode", "drive_bsalt", "drive_cek", "guru_username", "drive_kiriman_url"].map(k => db.getSetting(k))
+		);
+		if (!kode || !bsalt || !cek)
+			throw new Error("Tarik data lewat Google Drive dulu.");
+		const f = await invoke<{ path: string, waktu: string }>("drive_buat_kiriman", { kode, bsalt, cek, username, password, jenis, body });
+		await invoke("reveal_file", { path: f.path }).catch(() => {});
+		if (folder)
+			await invoke("drive_buka_folder", { url: folder }).catch(() => {});
+		return { ...f, folder: folder ?? "" };
+	}
+
+	async function terapkanPaket(res: HasilTarik, password: string) {
 		const { guru, paket } = res;
 		const sem = paket.semesterId;
 
 		// Akun lokal: password sama dengan yang baru dipakai, supaya bisa login offline.
-		await invoke("guru_set_local_user", { username: guru.username, password: input.password, nama: guru.nama, ptkId: guru.ptkId });
+		await invoke("guru_set_local_user", { username: guru.username, password, nama: guru.nama, ptkId: guru.ptkId });
 
 		const prIds = (paket.pembelajaran_rapor ?? []).map(p => p.id);
 		const kegIds = (paket.kokurikuler_kegiatan ?? []).map(k => k.id);
@@ -107,7 +156,6 @@ export function useGuruSync() {
 		})));
 
 		await db.setSetting("mode", "guru");
-		await db.setSetting("server_url", base);
 		await db.setSetting("guru_username", guru.username);
 		await db.setSetting("last_pull", JSON.stringify({ at: new Date().toLocaleString("sv-SE"), semesterId: sem }));
 		useAppMode().mode.value = "guru";
@@ -171,21 +219,25 @@ export function useGuruSync() {
 			[...ids, ...ids, ...ids]
 		);
 
+		const isi = {
+			semester_id: input.semesterId,
+			pembelajaran_ids: ids,
+			tp,
+			nilai: nilai.map(n => ({ ...n, tp_optimal: JSON.parse(n.tp_optimal), tp_perlu: JSON.parse(n.tp_perlu) }))
+		};
+		if (await jalur() === "drive") {
+			// Belum dikunci: kunci datang dari admin setelah kiriman diproses (tarik ulang).
+			const f = await buatKiriman("kirim", isi, input.password);
+			await db.setSetting(`drive_kirim:${input.rombelId}`, f.waktu);
+			return { pembelajaran: ids.length, nilai: nilai.length, waktu: f.waktu, file: f.path, folder: f.folder };
+		}
 		const res = await invoke<{ pembelajaran: number, nilai: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim`,
-			body: {
-				pin: input.pin,
-				username,
-				password: input.password,
-				semester_id: input.semesterId,
-				pembelajaran_ids: ids,
-				tp,
-				nilai: nilai.map(n => ({ ...n, tp_optimal: JSON.parse(n.tp_optimal), tp_perlu: JSON.parse(n.tp_perlu) }))
-			},
+			body: { pin: input.pin, username, password: input.password, ...isi },
 			timeoutSecs: 90
 		});
 		await db.execute(`UPDATE pembelajaran_rapor SET terkunci = 1, dikirim_at = ? WHERE id IN (${ph})`, [res.waktu, ...ids]);
-		return res;
+		return { ...res, file: undefined as string | undefined, folder: undefined as string | undefined };
 	}
 
 	// Isian wali kelas satu kelas (kehadiran, catatan, kenaikan). Boleh dikirim ulang kapan saja.
@@ -210,13 +262,20 @@ export function useGuruSync() {
 		);
 		if (!siswa.length && !kokurikuler.length && !ekskul.length)
 			throw new Error("Belum ada isian wali kelas untuk kelas ini.");
+		const isi = { semester_id: input.semesterId, rombongan_belajar_id: input.rombelId, siswa, kokurikuler, ekskul };
+		if (await jalur() === "drive") {
+			const f = await buatKiriman("kirim-walas", isi, input.password);
+			const r = await db.first<{ nama: string }>("SELECT nama FROM rombel WHERE rombongan_belajar_id = ?", [input.rombelId]);
+			await db.setSetting(`walas_terkirim:${input.rombelId}`, f.waktu);
+			return { rombel: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined };
+		}
 		const res = await invoke<{ rombel: string, siswa: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim-walas`,
-			body: { pin: input.pin, username, password: input.password, semester_id: input.semesterId, rombongan_belajar_id: input.rombelId, siswa, kokurikuler, ekskul },
+			body: { pin: input.pin, username, password: input.password, ...isi },
 			timeoutSecs: 60
 		});
 		await db.setSetting(`walas_terkirim:${input.rombelId}`, res.waktu);
-		return res;
+		return { ...res, file: undefined, folder: undefined };
 	}
 
 	// Nilai satu ekskul yang dibina. Boleh dikirim ulang kapan saja.
@@ -229,14 +288,21 @@ export function useGuruSync() {
 		);
 		if (!siswa.length)
 			throw new Error("Belum ada nilai untuk ekskul ini.");
+		const isi = { semester_id: input.semesterId, rombongan_belajar_id: input.ekskulId, siswa };
+		if (await jalur() === "drive") {
+			const f = await buatKiriman("kirim-ekskul", isi, input.password);
+			const r = await db.first<{ nama: string }>("SELECT nama FROM rombel WHERE rombongan_belajar_id = ?", [input.ekskulId]);
+			await db.setSetting(`ekskul_terkirim:${input.ekskulId}`, f.waktu);
+			return { ekskul: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined };
+		}
 		const res = await invoke<{ ekskul: string, siswa: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim-ekskul`,
-			body: { pin: input.pin, username, password: input.password, semester_id: input.semesterId, rombongan_belajar_id: input.ekskulId, siswa },
+			body: { pin: input.pin, username, password: input.password, ...isi },
 			timeoutSecs: 60
 		});
 		await db.setSetting(`ekskul_terkirim:${input.ekskulId}`, res.waktu);
-		return res;
+		return { ...res, file: undefined, folder: undefined };
 	}
 
-	return { serverUrl, tarik, kesiapan, kirim, kirimWalas, kirimEkskul };
+	return { serverUrl, jalur, tarik, tarikDrive, kesiapan, kirim, kirimWalas, kirimEkskul };
 }

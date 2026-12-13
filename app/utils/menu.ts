@@ -17,7 +17,8 @@ export function adminMenu(hasData: boolean): MenuItem[] {
 	const top: MenuItem[] = [
 		item("Dashboard", "lucide:layout-dashboard", "/"),
 		item("Sinkron Dapodik", "lucide:refresh-cw", "/dapodik", "Web Service Dapodik + Ambil Data Dapodik"),
-		item("Sesi Online", "lucide:globe", "/sesi-online", "(baru) e-Rapor harus selalu online", "Buka akses sementara supaya guru bisa tarik data dan kirim nilai dari rumah")
+		item("Sesi Online", "lucide:globe", "/sesi-online", "(baru) e-Rapor harus selalu online", "Buka akses sementara supaya guru bisa tarik data dan kirim nilai dari rumah"),
+		item("Sinkron Drive", "lucide:cloud", "/sinkron-drive", "(baru) e-Rapor harus selalu online", "Titip paket dan kiriman guru di Google Drive, tanpa laptop admin standby")
 	];
 	if (!hasData)
 		return top;

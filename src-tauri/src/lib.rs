@@ -1,6 +1,7 @@
 mod cmds;
 mod dapodik;
 mod db;
+mod drive;
 mod sesi;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,6 +14,7 @@ pub fn run() {
 			std::fs::create_dir_all(&dir)?;
 			tauri::Manager::manage(app, db::open(&dir));
 			tauri::Manager::manage(app, sesi::SesiState::default());
+			tauri::Manager::manage(app, drive::DriveState::default());
 			Ok(())
 		})
 		.invoke_handler(tauri::generate_handler![
@@ -40,7 +42,13 @@ pub fn run() {
 			cmds::buka_tautan,
 			sesi::sesi_buka,
 			sesi::sesi_tutup,
-			sesi::sesi_status
+			sesi::sesi_status,
+			drive::drive_buat_paket,
+			drive::drive_buka_paket,
+			drive::drive_buat_kiriman,
+			drive::drive_periksa_kiriman,
+			drive::drive_terapkan,
+			drive::drive_buka_folder
 		])
 		.build(tauri::generate_context!())
 		.expect("gagal menjalankan NILAPOR")

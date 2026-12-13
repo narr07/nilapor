@@ -3,6 +3,7 @@ const PUBLIC = new Set(["/login", "/sinkron"]);
 
 const ADMIN_ONLY = [
 	"/sesi-online",
+	"/sinkron-drive",
 	"/dapodik",
 	"/pengguna",
 	"/referensi",

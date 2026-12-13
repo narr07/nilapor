@@ -1,17 +1,26 @@
 <script setup lang="ts">
-	import type { KelasSiap } from "~/composables/useGuruSync";
+	import { invoke } from "@tauri-apps/api/core";
+	import type { JalurSinkron, KelasSiap } from "~/composables/useGuruSync";
 
 	// Laptop guru ↔ laptop admin. Belum login = tarik data pertama kali; sudah login = tarik ulang,
 	// cek TP, dan kirim nilai per kelas (hanya kalau semua mapel di kelas itu lengkap).
 	definePageMeta({ layout: false });
 
 	const { session, user, login, waliRombel, loadWali } = useAuth();
-	const { tarik, kesiapan, kirim, kirimWalas, kirimEkskul, serverUrl } = useGuruSync();
+	const { tarik, tarikDrive, jalur: ambilJalur, kesiapan, kirim, kirimWalas, kirimEkskul, serverUrl } = useGuruSync();
 	const { load: loadMode, adminLaptop } = useAppMode();
 	const db = useDb();
 	const swal = useSwal();
 
 	const isian = reactive({ url: "", pin: "", username: "", password: "" });
+	// Dua jalur ke admin: Sesi Online (link + PIN, admin harus standby) atau Google Drive (paket terenkripsi).
+	const jalur = ref<JalurSinkron>("langsung");
+	const drive = reactive({ url: "", kode: "", kirimanUrl: "", paketDibuat: "" });
+	const fileKirim = ref<Record<string, string>>({});
+	const pilihJalur = [
+		{ label: "Sesi Online", value: "langsung", icon: "lucide:globe" },
+		{ label: "Google Drive", value: "drive", icon: "lucide:cloud" }
+	];
 	const busy = ref(false);
 	const kelas = ref<KelasSiap[]>([]);
 	const lastPull = ref<{ at: string, semesterId: string }>();
@@ -19,15 +28,41 @@
 	async function refresh() {
 		await loadMode();
 		isian.url = await serverUrl();
+		jalur.value = await ambilJalur();
+		drive.url = (await db.getSetting("drive_url")) ?? drive.url;
+		drive.kode = (await db.getSetting("drive_kode")) ?? drive.kode;
+		drive.kirimanUrl = (await db.getSetting("drive_kiriman_url")) ?? "";
+		drive.paketDibuat = (await db.getSetting("drive_paket_dibuat")) ?? "";
 		isian.username = (await db.getSetting("guru_username")) ?? isian.username;
 		const raw = await db.getSetting("last_pull");
 		lastPull.value = raw ? JSON.parse(raw) : undefined;
 		if (user.value?.ptk_id && session.value?.semesterId) {
 			kelas.value = await kesiapan(user.value.ptk_id, session.value.semesterId);
+			fileKirim.value = Object.fromEntries(await Promise.all(kelas.value.map(async k => [k.rombongan_belajar_id, (await db.getSetting(`drive_kirim:${k.rombongan_belajar_id}`)) ?? ""])));
 			await loadWali();
 			await loadWalas();
 			await loadEkskul();
 		}
+	}
+
+	function kredensialLengkap() {
+		if (jalur.value === "drive") {
+			if (!isian.password)
+				swal.error("Password diperlukan", "Isi password Anda di bagian Koneksi ke Admin. File kiriman ditandatangani dengan password itu.");
+			return !!isian.password;
+		}
+		if (!isian.pin || !isian.password)
+			swal.error("PIN dan password diperlukan", "Minta admin membuka Sesi Online dan mengirim PIN-nya.");
+		return !!(isian.pin && isian.password);
+	}
+
+	// Jalur Drive: file sudah dibuat, guru tinggal mengunggahnya ke folder Kiriman.
+	function suksesDrive(apa: string, r: { file?: string, folder?: string }) {
+		const nama = r.file?.split(/[\\/]/).pop() ?? "";
+		return swal.success(
+			"File kiriman sudah dibuat",
+			`${apa}\n\nLangkah terakhir: seret file "${nama}" (sudah ditandai di folder Downloads) ke folder Kiriman di Google Drive${r.folder ? " yang sudah terbuka di browser" : ""}. Masuk dulu ke akun Google kalau diminta.\n\nAdmin akan memproses kiriman Anda. Setelah itu, Tarik Ulang untuk melihat status terkunci.`
+		);
 	}
 
 	// ===== Nilai ekskul yang dibina (boleh dikirim ulang) =====
@@ -46,10 +81,8 @@
 	}
 
 	async function doKirimEkskul(x: EkskulKirim) {
-		if (!isian.pin || !isian.password) {
-			swal.error("PIN dan password diperlukan", "Minta admin membuka Sesi Online dan mengirim PIN-nya.");
+		if (!kredensialLengkap())
 			return;
-		}
 		const kurang = x.anggota - x.dinilai;
 		if (kurang > 0 && !await swal.confirm(`Nilai ${x.nama} belum lengkap`, `${kurang} siswa belum dinilai. Tetap kirim yang sudah ada? Nanti bisa dikirim ulang.`, "Tetap Kirim"))
 			return;
@@ -57,7 +90,10 @@
 		try {
 			const r = await kirimEkskul({ pin: isian.pin, password: isian.password, ekskulId: x.id, semesterId: session.value!.semesterId! });
 			await loadEkskul();
-			swal.success("Terkirim", `Nilai ${r.ekskul} (${r.siswa} siswa) sudah diterima admin.`);
+			if (r.file)
+				await suksesDrive(`Nilai ${r.ekskul} (${r.siswa} siswa).`, r);
+			else
+				swal.success("Terkirim", `Nilai ${r.ekskul} (${r.siswa} siswa) sudah diterima admin.`);
 		}
 		catch (e) {
 			swal.error("Gagal kirim", pesanError(e));
@@ -86,10 +122,8 @@
 	}
 
 	async function doKirimWalas(w: WalasKelas) {
-		if (!isian.pin || !isian.password) {
-			swal.error("PIN dan password diperlukan", "Minta admin membuka Sesi Online dan mengirim PIN-nya.");
+		if (!kredensialLengkap())
 			return;
-		}
 		const kurang = w.siswa - Math.min(w.hadir, w.catatan);
 		if (kurang > 0 && !await swal.confirm(`Data ${w.nama} belum lengkap`, `${kurang} siswa belum lengkap kehadiran/catatannya. Tetap kirim yang sudah ada? Nanti bisa dikirim ulang.`, "Tetap Kirim"))
 			return;
@@ -97,7 +131,10 @@
 		try {
 			const r = await kirimWalas({ pin: isian.pin, password: isian.password, rombelId: w.id, semesterId: session.value!.semesterId! });
 			await loadWalas();
-			swal.success("Terkirim", `Data wali kelas ${r.rombel} (${r.siswa} siswa) sudah diterima admin.`);
+			if (r.file)
+				await suksesDrive(`Data wali kelas ${r.rombel} (${r.siswa} siswa).`, r);
+			else
+				swal.success("Terkirim", `Data wali kelas ${r.rombel} (${r.siswa} siswa) sudah diterima admin.`);
 		}
 		catch (e) {
 			swal.error("Gagal kirim", pesanError(e));
@@ -110,9 +147,19 @@
 
 	const tanpaTp = computed(() => kelas.value.flatMap(k => k.mapel.filter(m => !m.tp && !m.terkunci).map(m => `${m.singkat} ${k.rombel}`)));
 
-	async function doTarik() {
-		if (!isian.url || !isian.pin || !isian.username || !isian.password) {
-			swal.error("Belum lengkap", "Isi link, PIN, username, dan password.");
+	const filePaket = ref<HTMLInputElement>();
+	async function pilihFilePaket(e: Event) {
+		const el = e.target as HTMLInputElement;
+		const file = el.files?.[0];
+		el.value = "";
+		if (file)
+			await doTarik(Array.from(new Uint8Array(await file.arrayBuffer())));
+	}
+
+	async function doTarik(bytes?: number[]) {
+		const viaDrive = jalur.value === "drive";
+		if (viaDrive ? (!(drive.url || bytes) || !drive.kode || !isian.username || !isian.password) : (!isian.url || !isian.pin || !isian.username || !isian.password)) {
+			swal.error("Belum lengkap", viaDrive ? "Isi link Drive, Kode Paket, username, dan password." : "Isi link, PIN, username, dan password.");
 			return;
 		}
 		if (adminLaptop.value) {
@@ -122,7 +169,9 @@
 		busy.value = true;
 		const pertamaKali = !session.value;
 		try {
-			const r = await tarik({ ...isian });
+			const r = viaDrive
+				? await tarikDrive({ url: drive.url, bytes, kode: drive.kode, username: isian.username, password: isian.password })
+				: await tarik({ ...isian });
 			if (pertamaKali) {
 				const sekolah = await db.first<{ sekolah_id: string }>("SELECT sekolah_id FROM sekolah LIMIT 1");
 				await login({ username: isian.username, password: isian.password, sekolahId: sekolah?.sekolah_id ?? null, semesterId: r.semesterId });
@@ -141,14 +190,14 @@
 	}
 
 	async function doKirim(k: KelasSiap) {
-		if (!isian.pin || !isian.password) {
-			swal.error("PIN dan password diperlukan", "Minta admin membuka Sesi Online dan mengirim PIN-nya.");
+		if (!kredensialLengkap())
 			return;
-		}
 		const ok = await swal.confirm(
 			`Kirim nilai ${k.rombel}?`,
-			`${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dikirim ke admin dan terkunci. Kalau perlu revisi, minta admin membuka kunci.`,
-			"Kirim"
+			jalur.value === "drive"
+				? `${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dibuatkan file kiriman untuk diunggah ke Drive. Setelah admin memprosesnya, nilai terkunci. Kalau perlu revisi, minta admin membuka kunci.`
+				: `${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dikirim ke admin dan terkunci. Kalau perlu revisi, minta admin membuka kunci.`,
+			jalur.value === "drive" ? "Buat File Kiriman" : "Kirim"
 		);
 		if (!ok)
 			return;
@@ -156,7 +205,10 @@
 		try {
 			const r = await kirim({ pin: isian.pin, password: isian.password, rombelId: k.rombongan_belajar_id, ptkId: user.value!.ptk_id!, semesterId: session.value!.semesterId! });
 			await refresh();
-			swal.success("Terkirim", `${r.pembelajaran} mapel (${r.nilai} nilai) ${k.rombel} sudah diterima admin.`);
+			if (r.file)
+				await suksesDrive(`${r.pembelajaran} mapel (${r.nilai} nilai) ${k.rombel}.`, r);
+			else
+				swal.success("Terkirim", `${r.pembelajaran} mapel (${r.nilai} nilai) ${k.rombel} sudah diterima admin.`);
 		}
 		catch (e) {
 			swal.error("Gagal kirim", pesanError(e));
@@ -205,26 +257,42 @@
 					Kembali ke halaman masuk
 				</UButton>
 			</div>
-			<form v-else class="flex flex-col gap-4" @submit.prevent="doTarik">
+			<form v-else class="flex flex-col gap-4" @submit.prevent="doTarik()">
 				<div class="flex flex-col items-center gap-1 text-center">
 					<UIcon name="lucide:laptop" class="size-10 text-primary" />
 					<h1 class="text-xl font-bold">
 						Laptop Guru
 					</h1>
 					<p class="text-sm text-muted">
-						Tarik data kelas dari laptop admin. Setelah itu nilai bisa diisi tanpa internet.
+						Tarik data kelas dari admin. Setelah itu nilai bisa diisi tanpa internet.
 					</p>
 				</div>
-				<UFormField label="Link dari admin" help="Boleh tempel pesan WA dari admin utuh">
-					<UInput v-model="isian.url" icon="lucide:link" placeholder="contoh: abcd.trycloudflare.com" />
-				</UFormField>
-				<UFormField label="PIN sesi">
-					<UInput
-						v-model="isian.pin"
-						icon="lucide:hash"
-						placeholder="6 angka"
-						inputmode="numeric" />
-				</UFormField>
+				<UTabs
+					v-model="jalur"
+					:items="pilihJalur"
+					:content="false"
+					size="sm"
+					class="w-full" />
+				<template v-if="jalur === 'langsung'">
+					<UFormField label="Link dari admin" help="Boleh tempel pesan WA dari admin utuh">
+						<UInput v-model="isian.url" icon="lucide:link" placeholder="contoh: abcd.trycloudflare.com" />
+					</UFormField>
+					<UFormField label="PIN sesi">
+						<UInput
+							v-model="isian.pin"
+							icon="lucide:hash"
+							placeholder="6 angka"
+							inputmode="numeric" />
+					</UFormField>
+				</template>
+				<template v-else>
+					<UFormField label="Link Google Drive dari admin" help="Link file paket atau folder Paket">
+						<UInput v-model="drive.url" icon="lucide:link" placeholder="drive.google.com/…" />
+					</UFormField>
+					<UFormField label="Kode Paket" help="Diberikan admin terpisah dari link">
+						<UInput v-model="drive.kode" icon="lucide:key-round" placeholder="XXXX-XXXX-XXXX" />
+					</UFormField>
+				</template>
 				<UFormField label="Username">
 					<UInput v-model="isian.username" icon="lucide:user" placeholder="NIP / username guru" />
 				</UFormField>
@@ -240,6 +308,24 @@
 					:loading="busy">
 					Tarik Data
 				</UButton>
+				<template v-if="jalur === 'drive'">
+					<UButton
+						variant="link"
+						size="xs"
+						icon="lucide:file-up"
+						class="self-center"
+						:disabled="busy"
+						@click="filePaket?.click()">
+						Sudah punya file paketnya? Pilih file
+					</UButton>
+					<input
+						ref="filePaket"
+						type="file"
+						accept=".nilapor"
+						class="hidden"
+						aria-label="Pilih file paket NILAPOR"
+						@change="pilihFilePaket">
+				</template>
 				<NuxtLink to="/login" class="text-center text-xs text-muted hover:text-default">
 					Kembali ke halaman masuk
 				</NuxtLink>
@@ -255,8 +341,64 @@
 			</template>
 
 			<div class="space-y-6">
-				<PanelCard title="Koneksi ke Laptop Admin" icon="lucide:link" description="Minta admin membuka Sesi Online, lalu masukkan PIN yang dikirim admin">
-					<div class="grid gap-3 md:grid-cols-[1fr_140px_200px_auto] md:items-end">
+				<PanelCard
+					title="Koneksi ke Admin"
+					icon="lucide:link"
+					:description="jalur === 'drive' ? 'Lewat Google Drive: tarik paket dari admin, kirim nilai berupa file yang diunggah ke folder Kiriman' : 'Minta admin membuka Sesi Online, lalu masukkan PIN yang dikirim admin'">
+					<template #actions>
+						<UTabs
+							v-model="jalur"
+							:items="pilihJalur"
+							:content="false"
+							size="xs" />
+					</template>
+					<div v-if="jalur === 'drive'" class="space-y-3">
+						<div class="grid gap-3 md:grid-cols-[1fr_200px_200px_auto] md:items-end">
+							<UFormField label="Link Drive">
+								<UInput v-model="drive.url" icon="lucide:link" placeholder="drive.google.com/…" />
+							</UFormField>
+							<UFormField label="Kode Paket">
+								<UInput v-model="drive.kode" icon="lucide:key-round" />
+							</UFormField>
+							<UFormField label="Password Anda">
+								<UInput v-model="isian.password" icon="lucide:lock" type="password" />
+							</UFormField>
+							<UButton
+								icon="lucide:download"
+								variant="soft"
+								:loading="busy"
+								@click="doTarik()">
+								Tarik Ulang
+							</UButton>
+						</div>
+						<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+							<span v-if="drive.paketDibuat">Paket admin dibuat {{ drive.paketDibuat }}</span>
+							<UButton
+								v-if="drive.kirimanUrl"
+								variant="link"
+								size="xs"
+								icon="lucide:folder-up"
+								@click="invoke('drive_buka_folder', { url: drive.kirimanUrl }).catch(e => swal.error('Gagal membuka folder', pesanError(e)))">
+								Buka folder Kiriman di Drive
+							</UButton>
+							<UButton
+								variant="link"
+								size="xs"
+								icon="lucide:file-up"
+								:disabled="busy"
+								@click="filePaket?.click()">
+								Tarik dari file paket
+							</UButton>
+							<input
+								ref="filePaket"
+								type="file"
+								accept=".nilapor"
+								class="hidden"
+								aria-label="Pilih file paket NILAPOR"
+								@change="pilihFilePaket">
+						</div>
+					</div>
+					<div v-else class="grid gap-3 md:grid-cols-[1fr_140px_200px_auto] md:items-end">
 						<UFormField label="Link">
 							<UInput v-model="isian.url" icon="lucide:link" placeholder="contoh: abcd.trycloudflare.com" />
 						</UFormField>
@@ -270,7 +412,7 @@
 							icon="lucide:download"
 							variant="soft"
 							:loading="busy"
-							@click="doTarik">
+							@click="doTarik()">
 							Tarik Ulang
 						</UButton>
 					</div>
@@ -299,7 +441,7 @@
 							color="success"
 							variant="subtle"
 							icon="lucide:check">
-							Terkirim {{ w.terkirim }}
+							{{ jalur === "drive" ? "File dibuat" : "Terkirim" }} {{ w.terkirim }}
 						</UBadge>
 					</template>
 					<div class="flex flex-wrap items-center gap-3">
@@ -322,7 +464,7 @@
 							variant="solid"
 							:loading="busy"
 							@click="doKirimWalas(w)">
-							Kirim Data {{ w.nama }}
+							{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim Data ${w.nama}` }}
 						</UButton>
 					</div>
 				</PanelCard>
@@ -340,7 +482,7 @@
 							color="success"
 							variant="subtle"
 							icon="lucide:check">
-							Terkirim {{ x.terkirim }}
+							{{ jalur === "drive" ? "File dibuat" : "Terkirim" }} {{ x.terkirim }}
 						</UBadge>
 					</template>
 					<div class="flex flex-wrap items-center gap-3">
@@ -360,7 +502,7 @@
 							variant="solid"
 							:loading="busy"
 							@click="doKirimEkskul(x)">
-							Kirim {{ x.nama }}
+							{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim ${x.nama}` }}
 						</UButton>
 					</div>
 				</PanelCard>
@@ -394,6 +536,9 @@
 						<div class="mt-3 flex items-center justify-between gap-2">
 							<p class="text-xs text-muted">
 								Lengkap = nilai + minimal 1 TP tercapai (✓) dan 1 TP perlu bantuan (!) untuk setiap siswa.
+								<template v-if="jalur === 'drive' && fileKirim[k.rombongan_belajar_id] && !k.terkirim">
+									<br><span class="text-info">File kiriman dibuat {{ fileKirim[k.rombongan_belajar_id] }}, menunggu diproses admin.</span>
+								</template>
 							</p>
 							<UButton
 								icon="lucide:send"
@@ -402,7 +547,7 @@
 								:loading="busy"
 								@click="doKirim(k)"
 							>
-								Kirim {{ k.rombel }}
+								{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim ${k.rombel}` }}
 							</UButton>
 						</div>
 					</PanelCard>

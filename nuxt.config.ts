@@ -73,6 +73,8 @@ export default defineNuxtConfig({
 				"lucide:arrow-left-right",
 				// Ikon di dalam <script> (menu dropdown) juga tidak tertangkap pemindai.
 				"lucide:chevron-down",
+				"lucide:cloud",
+				"lucide:globe",
 				"lucide:eraser",
 				"lucide:lightbulb",
 				"lucide:sprout",
