@@ -15,7 +15,9 @@
 	const isian = reactive({ url: "", pin: "", username: "", password: "" });
 	// Dua jalur ke admin: Sesi Online (link + PIN, admin harus standby) atau Google Drive (paket terenkripsi).
 	const jalur = ref<JalurSinkron>("langsung");
-	const drive = reactive({ url: "", kode: "", kirimanUrl: "", paketDibuat: "" });
+	const drive = reactive({ url: "", kode: "", kirimanUrl: "", paketDibuat: "", relay: false });
+	// Ada penghubung dari admin → kiriman langsung terunggah; tidak ada → buat file untuk diunggah manual.
+	const labelKirimDrive = computed(() => (drive.relay ? "Kirim ke Drive" : "Buat File Kiriman"));
 	const fileKirim = ref<Record<string, string>>({});
 	const pilihJalur = [
 		{ label: "Sesi Online", value: "langsung", icon: "lucide:globe" },
@@ -33,6 +35,7 @@
 		drive.kode = (await db.getSetting("drive_kode")) ?? drive.kode;
 		drive.kirimanUrl = (await db.getSetting("drive_kiriman_url")) ?? "";
 		drive.paketDibuat = (await db.getSetting("drive_paket_dibuat")) ?? "";
+		drive.relay = !!(await db.getSetting("drive_relay_url"));
 		isian.username = (await db.getSetting("guru_username")) ?? isian.username;
 		const raw = await db.getSetting("last_pull");
 		lastPull.value = raw ? JSON.parse(raw) : undefined;
@@ -56,12 +59,14 @@
 		return !!(isian.pin && isian.password);
 	}
 
-	// Jalur Drive: file sudah dibuat, guru tinggal mengunggahnya ke folder Kiriman.
-	function suksesDrive(apa: string, r: { file?: string, folder?: string }) {
+	// Jalur Drive: langsung terunggah lewat penghubung admin, atau guru mengunggah sendiri.
+	function suksesDrive(apa: string, r: { file?: string, folder?: string, terunggah?: boolean, galatUnggah?: string }) {
+		if (r.terunggah)
+			return swal.success("Terkirim ke Google Drive", `${apa}\n\nKiriman sudah masuk ke folder Drive sekolah. Admin akan memprosesnya; setelah itu Tarik Ulang untuk melihat status terkunci.`);
 		const nama = r.file?.split(/[\\/]/).pop() ?? "";
 		return swal.success(
 			"File kiriman sudah dibuat",
-			`${apa}\n\nLangkah terakhir: seret file "${nama}" (sudah ditandai di folder Downloads) ke folder Kiriman di Google Drive${r.folder ? " yang sudah terbuka di browser" : ""}. Masuk dulu ke akun Google kalau diminta.\n\nAdmin akan memproses kiriman Anda. Setelah itu, Tarik Ulang untuk melihat status terkunci.`
+			`${apa}${r.galatUnggah ? `\n\nGagal mengunggah otomatis (${r.galatUnggah}), jadi unggah manual:` : ""}\n\nSeret file "${nama}" (sudah ditandai di folder Downloads) ke folder Kiriman di Google Drive${r.folder ? " yang sudah terbuka di browser" : ""}. Masuk dulu ke akun Google kalau diminta.\n\nAdmin akan memproses kiriman Anda. Setelah itu, Tarik Ulang untuk melihat status terkunci.`
 		);
 	}
 
@@ -195,9 +200,9 @@
 		const ok = await swal.confirm(
 			`Kirim nilai ${k.rombel}?`,
 			jalur.value === "drive"
-				? `${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dibuatkan file kiriman untuk diunggah ke Drive. Setelah admin memprosesnya, nilai terkunci. Kalau perlu revisi, minta admin membuka kunci.`
+				? `${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dikirim ke Google Drive sekolah. Setelah admin memprosesnya, nilai terkunci. Kalau perlu revisi, minta admin membuka kunci.`
 				: `${k.mapel.filter(m => !m.terkunci).map(m => m.singkat).join(", ")} akan dikirim ke admin dan terkunci. Kalau perlu revisi, minta admin membuka kunci.`,
-			jalur.value === "drive" ? "Buat File Kiriman" : "Kirim"
+			jalur.value === "drive" ? labelKirimDrive.value : "Kirim"
 		);
 		if (!ok)
 			return;
@@ -464,7 +469,7 @@
 							variant="solid"
 							:loading="busy"
 							@click="doKirimWalas(w)">
-							{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim Data ${w.nama}` }}
+							{{ jalur === "drive" ? labelKirimDrive : `Kirim Data ${w.nama}` }}
 						</UButton>
 					</div>
 				</PanelCard>
@@ -502,7 +507,7 @@
 							variant="solid"
 							:loading="busy"
 							@click="doKirimEkskul(x)">
-							{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim ${x.nama}` }}
+							{{ jalur === "drive" ? labelKirimDrive : `Kirim ${x.nama}` }}
 						</UButton>
 					</div>
 				</PanelCard>
@@ -547,7 +552,7 @@
 								:loading="busy"
 								@click="doKirim(k)"
 							>
-								{{ jalur === "drive" ? "Buat File Kiriman" : `Kirim ${k.rombel}` }}
+								{{ jalur === "drive" ? labelKirimDrive : `Kirim ${k.rombel}` }}
 							</UButton>
 						</div>
 					</PanelCard>

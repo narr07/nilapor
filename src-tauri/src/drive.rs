@@ -277,9 +277,65 @@ fn link_folder(id: &str) -> String {
 	format!("https://drive.google.com/drive/folders/{id}")
 }
 
-// Semua file .nilapor dari sebuah link: file tunggal, atau isi folder ditambah subfolder yang
-// namanya memuat `cari` ("paket"/"kiriman"). Jadi cukup satu link folder induk.
+// ===== Penghubung Apps Script (opsional) =====
+// Drive menolak unggahan tanpa login. Admin memasang skrip kecil di akunnya (Aplikasi web, akses
+// "Siapa saja"); skrip itu yang menyimpan file ke folder NILAPOR atas nama admin. Isi file tetap
+// terenkripsi, dan hanya admin (dengan token) yang boleh mengganti paket.
+
+fn is_relay(url: &str) -> bool {
+	url.trim().starts_with("https://script.google.com/macros/")
+}
+
+async fn relay(url: &str, body: Value) -> Result<Value, String> {
+	if !is_relay(url) {
+		return Err("Link penghubung harus https://script.google.com/macros/…/exec".into());
+	}
+	let res = klien()?.post(url.trim()).json(&body).send().await.map_err(gagal_jaringan)?;
+	let teks = res.text().await.map_err(gagal_jaringan)?;
+	let v: Value = serde_json::from_str(&teks)
+		.map_err(|_| "Penghubung Apps Script tidak menjawab dengan benar. Pastikan di-deploy sebagai Aplikasi web dengan akses \"Siapa saja\".".to_string())?;
+	if let Some(e) = v["error"].as_str() {
+		return Err(format!("Penghubung Drive: {e}"));
+	}
+	Ok(v)
+}
+
+async fn unduh_relay(url: &str, cari: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+	let daftar = relay(url, json!({ "aksi": "daftar", "jenis": cari })).await?;
+	let mut out = Vec::new();
+	for f in daftar["file"].as_array().into_iter().flatten() {
+		let r = relay(url, json!({ "aksi": "ambil", "id": f["id"] })).await?;
+		let b = B64.decode(r["data"].as_str().unwrap_or_default()).map_err(|_| "File dari penghubung rusak".to_string())?;
+		out.push((f["nama"].as_str().unwrap_or_default().to_string(), b));
+	}
+	Ok(out)
+}
+
+#[tauri::command]
+pub async fn drive_relay_info(url: String, token: Option<String>) -> Result<Value, String> {
+	relay(&url, json!({ "aksi": "info", "token": token.unwrap_or_default() })).await
+}
+
+// Unggah file .nilapor dari folder Downloads lewat penghubung (paket: butuh token admin).
+#[tauri::command]
+pub async fn drive_unggah(app: AppHandle, url: String, path: String, jenis: String, token: Option<String>) -> Result<Value, String> {
+	let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+	let p = std::path::PathBuf::from(&path);
+	let nama = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+	if !p.starts_with(&dir) || !nama.to_lowercase().ends_with(".nilapor") {
+		return Err("Yang bisa diunggah hanya file .nilapor di folder Downloads".into());
+	}
+	let bytes = std::fs::read(&p).map_err(|e| format!("Gagal membaca file: {e}"))?;
+	baca_berkas(&bytes)?;
+	relay(&url, json!({ "aksi": "unggah", "jenis": jenis, "nama": nama, "data": B64.encode(&bytes), "token": token.unwrap_or_default() })).await
+}
+
+// Semua file .nilapor dari sebuah link: penghubung Apps Script, file tunggal, atau isi folder
+// ditambah subfolder yang namanya memuat `cari` ("paket"/"kiriman"). Jadi cukup satu link induk.
 async fn unduh_semua(url: &str, cari: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+	if is_relay(url) {
+		return unduh_relay(url, cari).await;
+	}
 	match baca_tautan(url)? {
 		Tautan::File(id) => Ok(vec![(String::new(), unduh(&id).await?)]),
 		Tautan::Folder(id) => {
@@ -324,8 +380,9 @@ pub async fn drive_baca_folder(url: String) -> Result<Value, String> {
 pub fn drive_buka_folder(url: String) -> Result<(), String> {
 	let u = url.trim();
 	// Dibuka lewat explorer tanpa shell; tetap tolak spasi/kutip supaya tidak jadi argumen lain.
-	if !u.starts_with("https://drive.google.com/") || u.chars().any(|c| c.is_whitespace() || c == '"') {
-		return Err("Yang bisa dibuka hanya link https://drive.google.com/…".into());
+	let boleh = u.starts_with("https://drive.google.com/") || u.starts_with("https://script.google.com/");
+	if !boleh || u.chars().any(|c| c.is_whitespace() || c == '"') {
+		return Err("Yang bisa dibuka hanya link Google Drive atau Apps Script".into());
 	}
 	crate::cmds::open_in_explorer(std::path::Path::new(u))
 }
@@ -345,7 +402,7 @@ fn simpan_downloads(app: &AppHandle, nama: &str, bytes: &[u8], timpa: bool) -> R
 
 // Isi paket (sebelum dibungkus Kode Paket) + daftar (nama, username, hash) guru yang ikut.
 type AkunPaket = Vec<(String, String, String)>;
-fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str) -> Result<(Value, AkunPaket), String> {
+fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str, relay_url: &str) -> Result<(Value, AkunPaket), String> {
 	let sem = sesi::semester_aktif(conn).ok_or("Susun pembelajaran rapor dulu sebelum membuat paket")?;
 	let (sekolah_id, sekolah): (String, String) = conn
 		.query_row("SELECT sekolah_id, nama FROM sekolah LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -373,7 +430,7 @@ fn susun_paket(conn: &rusqlite::Connection, dibuat: &str, kiriman_url: &str) -> 
 			format!("Tidak ada guru yang bisa dimasukkan: {}", lewati.join(", "))
 		});
 	}
-	let isi = json!({ "sekolah": sekolah, "sekolahId": sekolah_id, "semesterId": sem, "dibuat": dibuat, "kirimanUrl": kiriman_url.trim(), "guru": guru, "lewati": lewati });
+	let isi = json!({ "sekolah": sekolah, "sekolahId": sekolah_id, "semesterId": sem, "dibuat": dibuat, "kirimanUrl": kiriman_url.trim(), "relayUrl": relay_url.trim(), "guru": guru, "lewati": lewati });
 	Ok((isi, ikut))
 }
 
@@ -392,7 +449,8 @@ fn password_lemah(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, 
 }
 
 #[tauri::command]
-pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String) -> Result<Value, String> {
+pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String, relay_url: Option<String>) -> Result<Value, String> {
+	let relay_url = relay_url.unwrap_or_default();
 	let pakai_kode = normalisasi_kode(&kode) != TANPA_KODE;
 	if pakai_kode && normalisasi_kode(&kode).len() < 8 {
 		return Err("Kode Paket minimal 8 huruf/angka (atau kosongkan untuk tanpa kode)".into());
@@ -404,7 +462,7 @@ pub async fn drive_buat_paket(app: AppHandle, kode: String, kiriman_url: String)
 		let conn = state.lock().unwrap();
 		// Password lemah hanya diingatkan, guru tetap ikut paket (keputusan sekolah).
 		let lemah = password_lemah(&conn)?;
-		let (isi, ikut) = susun_paket(&conn, &dibuat, &kiriman_url)?;
+		let (isi, ikut) = susun_paket(&conn, &dibuat, &kiriman_url, &relay_url)?;
 		drop(conn);
 		let bytes = bungkus(&kode, "paket", &dibuat, &isi);
 		let path = simpan_downloads(&app2, NAMA_PAKET, &bytes, true)?;
@@ -447,6 +505,7 @@ fn buka_paket_guru(kode: &str, b: &Berkas, username: &str, password: &str) -> Re
 		"sekolah": isi["sekolah"],
 		"dibuat": isi["dibuat"],
 		"kirimanUrl": isi["kirimanUrl"],
+		"relayUrl": isi["relayUrl"],
 		"bsalt": bsalt,
 		"cek": cek_kunci(&k),
 	}))
@@ -758,7 +817,7 @@ mod tests {
 		conn.execute("UPDATE users SET password_hash = ?1 WHERE username = ?2", [bcrypt::hash("Uji-Drive-2026", 4).unwrap(), username.clone()]).unwrap();
 
 		let kode = "ABCD-EFGH-JKLM";
-		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji").unwrap();
+		let (isi, ikut) = susun_paket(&conn, "2026-12-13 21:00:00", "https://drive.google.com/drive/folders/uji", "").unwrap();
 		assert!(ikut.iter().any(|(_, u, _)| *u == username));
 		let paket = baca_berkas(&bungkus(kode, "paket", "2026-12-13 21:00:00", &isi)).unwrap();
 

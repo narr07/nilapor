@@ -74,6 +74,10 @@ export default defineNuxtConfig({
 				// Ikon di dalam <script> (menu dropdown) juga tidak tertangkap pemindai.
 				"lucide:chevron-down",
 				"lucide:cloud",
+				"lucide:zap",
+				"lucide:plug",
+				"lucide:plug-zap",
+				"lucide:external-link",
 				"lucide:check-check",
 				"lucide:cloud-download",
 				"lucide:file-up",

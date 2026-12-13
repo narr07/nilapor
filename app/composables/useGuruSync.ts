@@ -68,7 +68,7 @@ export function useGuruSync() {
 
 	// Lewat Google Drive: paket terenkripsi dari admin (link file/folder Drive, atau file yang dipilih).
 	async function tarikDrive(input: { url: string, bytes?: number[], kode: string, username: string, password: string }) {
-		const res = await invoke<HasilTarik & { kirimanUrl: string, bsalt: string, cek: string, dibuat: string }>("drive_buka_paket", {
+		const res = await invoke<HasilTarik & { kirimanUrl: string, relayUrl: string | null, bsalt: string, cek: string, dibuat: string }>("drive_buka_paket", {
 			url: input.bytes ? null : input.url.trim(),
 			bytes: input.bytes ?? null,
 			kode: input.kode,
@@ -83,22 +83,37 @@ export function useGuruSync() {
 		await db.setSetting("drive_bsalt", res.bsalt);
 		await db.setSetting("drive_cek", res.cek);
 		await db.setSetting("drive_kiriman_url", res.kirimanUrl ?? "");
+		await db.setSetting("drive_relay_url", res.relayUrl ?? "");
 		await db.setSetting("drive_paket_dibuat", res.dibuat ?? "");
 		return r;
 	}
 
-	// File Kiriman terenkripsi di Downloads, lalu folder Kiriman Drive dibuka di browser.
+	// File Kiriman terenkripsi di Downloads. Ada penghubung dari admin → langsung terunggah ke Drive;
+	// tidak ada / gagal → folder Kiriman dibuka di browser untuk diunggah manual.
 	async function buatKiriman(jenis: "kirim" | "kirim-walas" | "kirim-ekskul", body: Record<string, unknown>, password: string) {
-		const [kode, bsalt, cek, username, folder] = await Promise.all(
-			["drive_kode", "drive_bsalt", "drive_cek", "guru_username", "drive_kiriman_url"].map(k => db.getSetting(k))
+		const [kode, bsalt, cek, username, folder, relay] = await Promise.all(
+			["drive_kode", "drive_bsalt", "drive_cek", "guru_username", "drive_kiriman_url", "drive_relay_url"].map(k => db.getSetting(k))
 		);
 		if (!bsalt || !cek)
 			throw new Error("Tarik data lewat Google Drive dulu.");
 		const f = await invoke<{ path: string, waktu: string }>("drive_buat_kiriman", { kode: kode ?? "", bsalt, cek, username, password, jenis, body });
-		await invoke("reveal_file", { path: f.path }).catch(() => {});
-		if (folder)
-			await invoke("drive_buka_folder", { url: folder }).catch(() => {});
-		return { ...f, folder: folder ?? "" };
+		let terunggah = false;
+		let galatUnggah = "";
+		if (relay) {
+			try {
+				await invoke("drive_unggah", { url: relay, path: f.path, jenis: "kiriman", token: null });
+				terunggah = true;
+			}
+			catch (e) {
+				galatUnggah = pesanError(e);
+			}
+		}
+		if (!terunggah) {
+			await invoke("reveal_file", { path: f.path }).catch(() => {});
+			if (folder)
+				await invoke("drive_buka_folder", { url: folder }).catch(() => {});
+		}
+		return { ...f, folder: folder ?? "", terunggah, galatUnggah };
 	}
 
 	async function terapkanPaket(res: HasilTarik, password: string) {
@@ -229,7 +244,7 @@ export function useGuruSync() {
 			// Belum dikunci: kunci datang dari admin setelah kiriman diproses (tarik ulang).
 			const f = await buatKiriman("kirim", isi, input.password);
 			await db.setSetting(`drive_kirim:${input.rombelId}`, f.waktu);
-			return { pembelajaran: ids.length, nilai: nilai.length, waktu: f.waktu, file: f.path, folder: f.folder };
+			return { pembelajaran: ids.length, nilai: nilai.length, waktu: f.waktu, file: f.path, folder: f.folder, terunggah: f.terunggah, galatUnggah: f.galatUnggah };
 		}
 		const res = await invoke<{ pembelajaran: number, nilai: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim`,
@@ -237,7 +252,7 @@ export function useGuruSync() {
 			timeoutSecs: 90
 		});
 		await db.execute(`UPDATE pembelajaran_rapor SET terkunci = 1, dikirim_at = ? WHERE id IN (${ph})`, [res.waktu, ...ids]);
-		return { ...res, file: undefined as string | undefined, folder: undefined as string | undefined };
+		return { ...res, file: undefined as string | undefined, folder: undefined as string | undefined, terunggah: false, galatUnggah: "" };
 	}
 
 	// Isian wali kelas satu kelas (kehadiran, catatan, kenaikan). Boleh dikirim ulang kapan saja.
@@ -267,7 +282,7 @@ export function useGuruSync() {
 			const f = await buatKiriman("kirim-walas", isi, input.password);
 			const r = await db.first<{ nama: string }>("SELECT nama FROM rombel WHERE rombongan_belajar_id = ?", [input.rombelId]);
 			await db.setSetting(`walas_terkirim:${input.rombelId}`, f.waktu);
-			return { rombel: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined };
+			return { rombel: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined, terunggah: f.terunggah, galatUnggah: f.galatUnggah };
 		}
 		const res = await invoke<{ rombel: string, siswa: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim-walas`,
@@ -275,7 +290,7 @@ export function useGuruSync() {
 			timeoutSecs: 60
 		});
 		await db.setSetting(`walas_terkirim:${input.rombelId}`, res.waktu);
-		return { ...res, file: undefined, folder: undefined };
+		return { ...res, file: undefined, folder: undefined, terunggah: false, galatUnggah: "" };
 	}
 
 	// Nilai satu ekskul yang dibina. Boleh dikirim ulang kapan saja.
@@ -293,7 +308,7 @@ export function useGuruSync() {
 			const f = await buatKiriman("kirim-ekskul", isi, input.password);
 			const r = await db.first<{ nama: string }>("SELECT nama FROM rombel WHERE rombongan_belajar_id = ?", [input.ekskulId]);
 			await db.setSetting(`ekskul_terkirim:${input.ekskulId}`, f.waktu);
-			return { ekskul: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined };
+			return { ekskul: r?.nama ?? "", siswa: siswa.length, waktu: f.waktu, file: f.path as string | undefined, folder: f.folder as string | undefined, terunggah: f.terunggah, galatUnggah: f.galatUnggah };
 		}
 		const res = await invoke<{ ekskul: string, siswa: number, waktu: string }>("http_post_json", {
 			url: `${base}/api/kirim-ekskul`,
@@ -301,7 +316,7 @@ export function useGuruSync() {
 			timeoutSecs: 60
 		});
 		await db.setSetting(`ekskul_terkirim:${input.ekskulId}`, res.waktu);
-		return { ...res, file: undefined, folder: undefined };
+		return { ...res, file: undefined, folder: undefined, terunggah: false, galatUnggah: "" };
 	}
 
 	return { serverUrl, jalur, tarik, tarikDrive, kesiapan, kirim, kirimWalas, kirimEkskul };

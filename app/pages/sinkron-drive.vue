@@ -16,7 +16,12 @@
 	const { session } = useAuth();
 
 	// Satu link folder induk; subfolder Paket & Kiriman dicari otomatis (tanpa subfolder = satu folder).
-	const atur = reactive({ folder: "", kode: "", pakaiKode: false, paketUrl: "", kirimanUrl: "" });
+	const atur = reactive({ folder: "", kode: "", pakaiKode: false, paketUrl: "", kirimanUrl: "", relay: "", token: "" });
+	// Penghubung Apps Script (opsional): paket & kiriman langsung terunggah tanpa unggah manual.
+	const relayInfo = ref<{ folder: string, admin: boolean }>();
+	const mengecekRelay = ref(false);
+	const paketTerunggah = ref<boolean | string>(false);
+	const skrip = computed(() => skripPenghubung(idFolderDrive(atur.folder), atur.token));
 	const susunan = ref<Susunan>();
 	const membaca = ref(false);
 	const kodeDipakai = computed(() => (atur.pakaiKode ? atur.kode : ""));
@@ -45,6 +50,14 @@
 			atur.kode = kodeBaru();
 			await db.setSetting("drive_kode_admin", atur.kode);
 		}
+		atur.relay = (await db.getSetting("drive_relay_url")) ?? "";
+		atur.token = (await db.getSetting("drive_relay_token")) ?? "";
+		if (!atur.token) {
+			atur.token = tokenAcak();
+			await db.setSetting("drive_relay_token", atur.token);
+		}
+		if (atur.relay)
+			cekRelay(true);
 		if (atur.folder)
 			bacaFolder(true);
 	});
@@ -71,6 +84,30 @@
 		}
 		finally {
 			membaca.value = false;
+		}
+	}
+
+	async function cekRelay(diam = false) {
+		const url = atur.relay.trim();
+		await db.setSetting("drive_relay_url", url);
+		relayInfo.value = undefined;
+		if (!url)
+			return;
+		mengecekRelay.value = true;
+		try {
+			relayInfo.value = await invoke<{ folder: string, admin: boolean }>("drive_relay_info", { url, token: atur.token });
+			if (!relayInfo.value.admin && !diam)
+				swal.error("Token admin tidak cocok", "Skrip yang terpasang memakai token lain. Salin ulang skrip dari halaman ini, tempel di Apps Script, lalu Kelola deployment → Edit → Versi baru → Terapkan.");
+			// Skrip membuat subfolder Paket & Kiriman kalau belum ada.
+			if (atur.folder)
+				await bacaFolder(true);
+		}
+		catch (e) {
+			if (!diam)
+				swal.error("Penghubung belum bisa dipakai", pesanError(e));
+		}
+		finally {
+			mengecekRelay.value = false;
 		}
 	}
 
@@ -118,7 +155,18 @@
 			return;
 		membuat.value = true;
 		try {
-			paket.value = await invoke<HasilPaket>("drive_buat_paket", { kode: kodeDipakai.value, kirimanUrl: atur.kirimanUrl.trim() });
+			paketTerunggah.value = false;
+			paket.value = await invoke<HasilPaket>("drive_buat_paket", { kode: kodeDipakai.value, kirimanUrl: atur.kirimanUrl.trim(), relayUrl: atur.relay.trim() || null });
+			if (atur.relay.trim()) {
+				try {
+					await invoke("drive_unggah", { url: atur.relay.trim(), path: paket.value.path, jenis: "paket", token: atur.token });
+					paketTerunggah.value = true;
+					return;
+				}
+				catch (e) {
+					paketTerunggah.value = pesanError(e);
+				}
+			}
 			await invoke("reveal_file", { path: paket.value.path }).catch(() => {});
 			if (atur.paketUrl)
 				await bukaFolder(atur.paketUrl);
@@ -147,7 +195,7 @@
 		try {
 			kiriman.value = await invoke<Kiriman[]>("drive_periksa_kiriman", {
 				kode: kodeDipakai.value,
-				url: files ? null : atur.folder.trim(),
+				url: files ? null : (atur.relay.trim() || atur.folder.trim()),
 				files: files ?? null
 			});
 			dipilih.value = kiriman.value.filter(k => k.status === "baru").map(k => k.id);
@@ -292,6 +340,59 @@
 				</div>
 			</PanelCard>
 
+			<PanelCard title="Kirim otomatis ke Drive (disarankan)" icon="lucide:zap" description="Pasang sekali: paket dan kiriman guru langsung masuk ke Drive tanpa unggah manual">
+				<div class="space-y-4">
+					<ol class="list-decimal space-y-1 ps-5 text-sm text-muted">
+						<li>Isi dulu link folder NILAPOR di atas, lalu tekan <b>Salin Skrip</b>.</li>
+						<li>Buka <b>script.google.com</b> dengan akun Google pemilik folder → <b>Proyek baru</b> → hapus isinya → tempel skrip → simpan.</li>
+						<li><b>Terapkan → Deployment baru</b> → jenis <b>Aplikasi web</b> → Jalankan sebagai: <b>Saya</b> → Yang memiliki akses: <b>Siapa saja</b> → Terapkan.</li>
+						<li>Izinkan akses. Kalau muncul "Google belum memverifikasi aplikasi ini", pilih <b>Lanjutan → Buka (tidak aman)</b>. Itu normal untuk skrip buatan sendiri.</li>
+						<li>Salin <b>URL aplikasi web</b> ke kolom di bawah, tekan <b>Tes</b>, lalu buat paket ulang supaya guru ikut memakai penghubung ini.</li>
+					</ol>
+					<div class="flex flex-wrap gap-2">
+						<UButton
+							variant="soft"
+							icon="lucide:copy"
+							:disabled="!idFolderDrive(atur.folder)"
+							@click="salin(skrip, 'Skrip')">
+							Salin Skrip
+						</UButton>
+						<UButton
+							variant="ghost"
+							icon="lucide:external-link"
+							@click="bukaFolder('https://script.google.com/home')">
+							Buka script.google.com
+						</UButton>
+					</div>
+					<UFormField label="URL aplikasi web (penghubung)">
+						<div class="flex flex-wrap gap-2">
+							<UInput
+								v-model="atur.relay"
+								icon="lucide:plug"
+								placeholder="script.google.com/macros/s/…/exec"
+								class="min-w-72 flex-1"
+								@change="cekRelay()" />
+							<UButton
+								variant="soft"
+								icon="lucide:plug-zap"
+								:loading="mengecekRelay"
+								:disabled="!atur.relay"
+								@click="cekRelay()">
+								Tes
+							</UButton>
+						</div>
+					</UFormField>
+					<UAlert
+						v-if="relayInfo"
+						:color="relayInfo.admin ? 'success' : 'warning'"
+						variant="subtle"
+						icon="lucide:plug-zap"
+						:title="relayInfo.admin ? `Penghubung aktif untuk folder ${relayInfo.folder}` : 'Penghubung menjawab, tetapi token admin tidak cocok'"
+						:description="relayInfo.admin ? 'Paket dan kiriman guru akan terunggah otomatis. Subfolder Paket dan Kiriman dibuat otomatis.' : 'Salin ulang skrip dari halaman ini lalu terapkan versi baru di Apps Script.'"
+					/>
+				</div>
+			</PanelCard>
+
 			<PanelCard title="1. Buat Paket Guru" icon="lucide:package" description="Ulangi setiap ada perubahan data dari admin (TP, pembelajaran, akun guru, kunci dibuka)">
 				<div class="space-y-3">
 					<div class="flex flex-wrap items-center gap-2">
@@ -312,7 +413,9 @@
 							variant="subtle"
 							icon="lucide:check"
 							:title="`Paket untuk ${paket.guru} guru dibuat ${paket.dibuat} (${Math.ceil(paket.ukuran / 1024)} KB)`"
-							:description="`File: ${paket.path}. Unggah ke folder Paket. Kalau sudah ada paket lama, klik kanan file lama → Kelola versi → Upload versi baru (link tetap sama), atau hapus yang lama.`"
+							:description="paketTerunggah === true
+								? 'Sudah terunggah otomatis ke folder Paket di Drive (paket lama diganti). Guru tinggal Tarik Ulang.'
+								: `${typeof paketTerunggah === 'string' ? `Unggah otomatis gagal (${paketTerunggah}). ` : ''}File: ${paket.path}. Unggah ke folder Paket. Kalau sudah ada paket lama, hapus yang lama.`"
 						/>
 						<UAlert
 							v-if="paket.lemah.length"
@@ -351,7 +454,7 @@
 						<UButton
 							icon="lucide:cloud-download"
 							:loading="memeriksa"
-							:disabled="!atur.folder"
+							:disabled="!atur.folder && !atur.relay"
 							@click="periksa()">
 							Periksa folder Kiriman
 						</UButton>
