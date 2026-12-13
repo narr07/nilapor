@@ -329,7 +329,7 @@
 					:items="kelasList"
 					icon="lucide:layers"
 					aria-label="Kelas"
-					class="w-36"
+					class="w-full sm:w-36"
 				/>
 				<UBadge
 					v-else-if="kelas"
@@ -344,7 +344,7 @@
 					icon="lucide:search"
 					placeholder="Cari siswa…"
 					aria-label="Cari siswa"
-					class="w-48" />
+					class="w-full sm:w-48" />
 				<div class="ms-auto flex flex-wrap items-center gap-2">
 					<UBadge
 						v-for="r in ringkasan"
@@ -362,8 +362,8 @@
 				v-if="isGuruMode"
 				color="info"
 				variant="subtle"
-				icon="lucide:laptop"
-				title="Tersimpan di laptop ini"
+				icon="lucide:hard-drive"
+				title="Tersimpan di perangkat ini"
 				description="Setelah selesai, kirim ke admin lewat menu Sinkron ke Admin → Data Wali Kelas."
 				:actions="[{ label: 'Buka Sinkron', to: '/sinkron', icon: 'lucide:arrow-right', variant: 'soft' }]"
 			/>
@@ -379,7 +379,7 @@
 					@click="hadirNol">
 					Kehadiran kosong = 0
 				</UButton>
-				<UDropdownMenu :items="catatanMassalItems" :ui="{ content: 'w-80', itemDescription: 'whitespace-normal' }">
+				<UDropdownMenu :items="catatanMassalItems" :ui="{ content: 'w-[min(20rem,90vw)]', itemDescription: 'whitespace-normal' }">
 					<UButton
 						size="sm"
 						variant="soft"
@@ -432,7 +432,75 @@
 				<USkeleton v-for="i in 6" :key="i" class="h-12 w-full" />
 			</div>
 
-			<div v-else class="overflow-x-auto rounded-md border border-default">
+			<!-- HP: kartu per siswa -->
+			<div v-if="!loading" class="space-y-2 md:hidden">
+				<div
+					v-for="(s, i) in tampil"
+					:key="s.pesertaDidikId"
+					class="space-y-2 rounded-md border border-default p-3">
+					<div>
+						<p class="font-medium">
+							<span class="me-1 text-xs text-muted tabular-nums">{{ i + 1 }}.</span>{{ s.nama }}
+						</p>
+						<p class="text-xs text-muted">
+							{{ s.nisn ?? "–" }}
+							<template v-if="totalHadir(s)">
+								· {{ totalHadir(s) }} hari absen
+							</template>
+						</p>
+					</div>
+					<div class="grid grid-cols-3 gap-2">
+						<label v-for="k in KOLOM_HADIR" :key="k.key" class="flex flex-col gap-1 text-xs text-muted">
+							{{ k.judul }}
+							<input
+								type="number"
+								min="0"
+								:max="HARI_MAX"
+								inputmode="numeric"
+								:value="s[k.key] ?? ''"
+								:aria-label="`${k.judul} ${s.nama}`"
+								placeholder="–"
+								class="w-full rounded border border-default bg-default px-2 py-1.5 text-center text-sm text-default tabular-nums placeholder:text-dimmed focus:border-primary focus:outline-none"
+								@change="setHadir(s, k.key, $event.target as HTMLInputElement)"
+							>
+						</label>
+					</div>
+					<div class="flex items-start gap-1">
+						<UTextarea
+							:model-value="s.catatan"
+							:rows="2"
+							autoresize
+							:maxrows="6"
+							:maxlength="CATATAN_MAX"
+							placeholder="Catatan wali kelas, atau pilih template ✦"
+							:aria-label="`Catatan ${s.nama}`"
+							class="flex-1"
+							@update:model-value="setCatatan(s, String($event))"
+						/>
+						<UDropdownMenu :items="templateItems(s)" :ui="{ content: 'w-[min(20rem,90vw)]', itemDescription: 'whitespace-normal' }">
+							<UButton
+								icon="lucide:sparkles"
+								variant="soft"
+								:aria-label="`Template catatan ${s.nama}`" />
+						</UDropdownMenu>
+					</div>
+					<USelect
+						v-if="genap && kelas"
+						:model-value="s.naik ?? undefined"
+						:items="pilihanNaik(kelas.tingkat)"
+						placeholder="Kenaikan: belum diputuskan"
+						:color="s.naik === 0 ? 'error' : undefined"
+						:aria-label="`Kenaikan ${s.nama}`"
+						class="w-full"
+						@update:model-value="setNaik(s, $event as number)"
+					/>
+				</div>
+				<p v-if="!tampil.length" class="py-8 text-center text-sm text-muted">
+					{{ cari ? "Tidak ada siswa yang cocok." : "Kelas ini belum punya anggota." }}
+				</p>
+			</div>
+
+			<div v-if="!loading" class="hidden overflow-x-auto rounded-md border border-default md:block">
 				<table class="w-full text-sm">
 					<thead class="bg-elevated/50 text-xs text-muted">
 						<tr>
@@ -504,7 +572,7 @@
 										class="flex-1"
 										@update:model-value="setCatatan(s, String($event))"
 									/>
-									<UDropdownMenu :items="templateItems(s)" :ui="{ content: 'w-80', itemDescription: 'whitespace-normal' }">
+									<UDropdownMenu :items="templateItems(s)" :ui="{ content: 'w-[min(20rem,90vw)]', itemDescription: 'whitespace-normal' }">
 										<UButton
 											icon="lucide:sparkles"
 											variant="ghost"

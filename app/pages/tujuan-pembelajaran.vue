@@ -459,20 +459,20 @@
 					icon="lucide:book-open"
 					placeholder="Mata pelajaran"
 					aria-label="Mata pelajaran"
-					class="w-48" />
+					class="w-full sm:w-48" />
 				<USelect
 					v-model="tingkat"
 					:items="tingkatItems"
 					icon="lucide:layers"
 					placeholder="Kelas"
 					aria-label="Kelas"
-					class="w-32" />
+					class="w-[calc(50%-0.25rem)] sm:w-32" />
 				<USelect
 					v-model="smt"
 					:items="semesterItems"
 					icon="lucide:calendar"
 					aria-label="Semester"
-					class="w-32" />
+					class="w-[calc(50%-0.25rem)] sm:w-32" />
 				<UBadge variant="subtle" color="neutral" class="ms-auto">
 					{{ tps.length }} TP
 				</UBadge>
@@ -536,9 +536,9 @@
 						<USkeleton v-for="i in 4" :key="i" class="h-9 w-full" />
 					</div>
 					<ol v-else-if="tps.length" class="divide-y divide-default">
-						<li v-for="(tp, i) in tps" :key="tp.id" class="flex items-start gap-2 bg-default py-2">
+						<li v-for="(tp, i) in tps" :key="tp.id" class="flex flex-wrap items-start gap-2 bg-default py-2 sm:flex-nowrap">
 							<span class="mt-1.5 w-10 shrink-0 text-xs font-semibold text-muted">TP{{ i + 1 }}</span>
-							<div class="flex-1">
+							<div class="min-w-48 flex-1">
 								<UTextarea
 									v-model="tp.deskripsi"
 									:rows="1"

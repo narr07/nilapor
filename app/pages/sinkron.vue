@@ -2,6 +2,8 @@
 	import { invoke } from "@tauri-apps/api/core";
 	import type { JalurSinkron, KelasSiap } from "~/composables/useGuruSync";
 
+	const hp = diAndroid();
+
 	// Laptop guru ↔ laptop admin. Belum login = tarik data pertama kali; sudah login = tarik ulang,
 	// cek TP, dan kirim nilai per kelas (hanya kalau semua mapel di kelas itu lengkap).
 	definePageMeta({ layout: false });
@@ -31,6 +33,9 @@
 		await loadMode();
 		isian.url = await serverUrl();
 		jalur.value = await ambilJalur();
+		// Di HP, Google Drive jadi pilihan awal (admin tidak perlu standby).
+		if (diAndroid() && !(await db.getSetting("sync_jalur")))
+			jalur.value = "drive";
 		drive.url = (await db.getSetting("drive_url")) ?? drive.url;
 		drive.kode = (await db.getSetting("drive_kode")) ?? drive.kode;
 		drive.kirimanUrl = (await db.getSetting("drive_kiriman_url")) ?? "";
@@ -63,6 +68,8 @@
 	function suksesDrive(apa: string, r: { file?: string, folder?: string, terunggah?: boolean, galatUnggah?: string }) {
 		if (r.terunggah)
 			return swal.success("Terkirim ke Google Drive", `${apa}\n\nKiriman sudah masuk ke folder Drive sekolah. Admin akan memprosesnya; setelah itu Tarik Ulang untuk melihat status terkunci.`);
+		if (diAndroid())
+			return swal.error("Belum terkirim", `${apa}\n\n${r.galatUnggah ? `Gagal mengunggah ke Drive: ${r.galatUnggah}` : "Admin belum memasang penghubung Drive (Kirim otomatis)."}\n\nDari HP, kiriman hanya bisa lewat penghubung Drive atau Sesi Online. Minta admin memasang penghubung lalu membuat paket ulang, kemudian Tarik Ulang.`);
 		const nama = r.file?.split(/[\\/]/).pop() ?? "";
 		return swal.success(
 			"File kiriman sudah dibuat",
@@ -264,9 +271,9 @@
 			</div>
 			<form v-else class="flex flex-col gap-4" @submit.prevent="doTarik()">
 				<div class="flex flex-col items-center gap-1 text-center">
-					<UIcon name="lucide:laptop" class="size-10 text-primary" />
+					<UIcon :name="hp ? 'lucide:smartphone' : 'lucide:laptop'" class="size-10 text-primary" />
 					<h1 class="text-xl font-bold">
-						Laptop Guru
+						{{ hp ? "HP Guru" : "Laptop Guru" }}
 					</h1>
 					<p class="text-sm text-muted">
 						Tarik data kelas dari admin. Setelah itu nilai bisa diisi tanpa internet.
@@ -524,21 +531,21 @@
 							</UBadge>
 						</template>
 						<ul class="divide-y divide-default">
-							<li v-for="m in k.mapel" :key="m.id" class="flex items-center gap-3 py-2 text-sm">
+							<li v-for="m in k.mapel" :key="m.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm sm:flex-nowrap">
 								<UIcon
 									:name="m.terkunci ? 'lucide:lock' : m.lengkap >= m.siswa ? 'lucide:circle-check' : 'lucide:circle-dashed'"
 									class="size-4 shrink-0"
 									:class="m.terkunci || m.lengkap >= m.siswa ? 'text-success' : 'text-warning'"
 								/>
-								<span class="w-28 shrink-0 font-medium">{{ m.singkat }}</span>
-								<UProgress :model-value="m.siswa ? m.lengkap / m.siswa * 100 : 0" size="sm" class="flex-1" />
-								<span class="w-36 shrink-0 text-right text-xs text-muted">
+								<span class="flex-1 font-medium sm:w-28 sm:flex-none sm:shrink-0">{{ m.singkat }}</span>
+								<UProgress :model-value="m.siswa ? m.lengkap / m.siswa * 100 : 0" size="sm" class="order-last basis-full sm:order-none sm:basis-auto sm:flex-1" />
+								<span class="shrink-0 text-right text-xs text-muted sm:w-36">
 									<template v-if="m.terkunci">Terkirim {{ m.dikirim_at }}</template>
 									<template v-else>{{ m.lengkap }}/{{ m.siswa }} lengkap{{ m.tp ? "" : " · tanpa TP" }}</template>
 								</span>
 							</li>
 						</ul>
-						<div class="mt-3 flex items-center justify-between gap-2">
+						<div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 							<p class="text-xs text-muted">
 								Lengkap = nilai + minimal 1 TP tercapai (✓) dan 1 TP perlu bantuan (!) untuk setiap siswa.
 								<template v-if="jalur === 'drive' && fileKirim[k.rombongan_belajar_id] && !k.terkirim">

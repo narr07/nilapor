@@ -72,9 +72,9 @@
 <template>
 	<ErPage id="home" title="Dashboard">
 		<template #title>
-			<div class="flex items-center gap-2">
+			<div class="flex min-w-0 items-center gap-2">
 				<UIcon name="lucide:file-badge" class="size-6 shrink-0 text-primary" />
-				<span class="font-bold">{{ session?.sekolahNama }}</span>
+				<span class="truncate font-bold">{{ session?.sekolahNama }}</span>
 			</div>
 		</template>
 		<template #right>

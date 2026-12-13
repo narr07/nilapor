@@ -284,7 +284,7 @@
 					:items="kelasList"
 					icon="lucide:layers"
 					aria-label="Kelas"
-					class="w-36"
+					class="w-full sm:w-36"
 				/>
 				<UBadge
 					v-else-if="kelas"
@@ -308,8 +308,8 @@
 				v-if="isGuruMode"
 				color="info"
 				variant="subtle"
-				icon="lucide:laptop"
-				title="Tersimpan di laptop ini"
+				icon="lucide:hard-drive"
+				title="Tersimpan di perangkat ini"
 				description="Ikut terkirim bersama Data Wali Kelas di menu Sinkron ke Admin."
 			/>
 
@@ -338,7 +338,8 @@
 						v-if="kegiatan.length > 1"
 						v-model="kegiatanId"
 						:items="tabs"
-						:content="false" />
+						:content="false"
+						class="max-w-full overflow-x-auto" />
 					<div class="ms-auto flex gap-2">
 						<UButton
 							size="sm"
@@ -374,7 +375,55 @@
 					</template>
 				</p>
 
-				<div class="overflow-x-auto rounded-md border border-default">
+				<!-- HP: tombol isi per kolom + kartu per siswa -->
+				<div class="space-y-2 md:hidden">
+					<div class="flex flex-wrap items-center gap-1.5">
+						<span class="text-xs text-muted">Isi semua siswa:</span>
+						<UDropdownMenu v-for="c in kolom" :key="c.kunci" :items="menuKolom(c)">
+							<UButton
+								size="xs"
+								variant="soft"
+								color="neutral"
+								trailing-icon="lucide:chevron-down">
+								{{ c.label }}
+							</UButton>
+						</UDropdownMenu>
+					</div>
+					<div
+						v-for="(s, i) in siswa"
+						:key="s.id"
+						class="space-y-2 rounded-md border border-default p-3">
+						<p class="font-medium">
+							<span class="me-1 text-xs text-muted tabular-nums">{{ i + 1 }}.</span>{{ s.nama }}
+						</p>
+						<div v-for="col in kolom" :key="col.kunci" class="flex items-center gap-2">
+							<span class="flex-1 text-xs text-muted">{{ col.judul }}</span>
+							<UButton
+								size="sm"
+								class="w-28 justify-center"
+								:color="CAPAIAN.find(c => c.value === capaianOf(s, col.kunci))?.warna ?? 'neutral'"
+								:variant="capaianOf(s, col.kunci) ? 'soft' : 'outline'"
+								:aria-label="`${col.judul} ${s.nama}: ${CAPAIAN.find(c => c.value === capaianOf(s, col.kunci))?.label ?? 'belum dinilai'}`"
+								@click="klik(s, col.kunci)"
+							>
+								{{ CAPAIAN.find(c => c.value === capaianOf(s, col.kunci))?.label ?? "–" }}
+							</UButton>
+						</div>
+						<UTextarea
+							:model-value="s.deskripsi"
+							:rows="2"
+							autoresize
+							:maxrows="6"
+							:maxlength="DESKRIPSI_KOKU_MAX"
+							:placeholder="otomatis(s) || 'Otomatis setelah capaian diisi'"
+							:aria-label="`Deskripsi kokurikuler ${s.nama}`"
+							class="w-full"
+							@update:model-value="setDeskripsi(s, String($event))"
+						/>
+					</div>
+				</div>
+
+				<div class="hidden overflow-x-auto rounded-md border border-default md:block">
 					<table class="w-full text-sm">
 						<thead class="bg-elevated/50 text-xs text-muted">
 							<tr>
@@ -441,7 +490,7 @@
 					</table>
 				</div>
 				<p class="text-xs text-muted">
-					Klik kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi semua siswa di kolom itu (Berkembang, Cakap, Mahir, atau yang kosong saja). Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
+					Ketuk kotak capaian: Berkembang → Cakap → Mahir → kosong. Klik judul kolom untuk mengisi semua siswa di kolom itu (Berkembang, Cakap, Mahir, atau yang kosong saja). Export/Import Excel memakai angka 1 = Berkembang, 2 = Cakap, 3 = Mahir.
 					Deskripsi kosong = kalimat otomatis (tulisan abu-abu) dari semua kegiatan; tulis sendiri kalau ingin mengubahnya.
 				</p>
 			</template>

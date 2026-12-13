@@ -1,13 +1,11 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "main",
-	"description": "Jendela utama. Akses disk, jaringan, dan Dapodik lewat command NILAPOR sendiri; updater hanya memasang versi bertanda tangan dari GitHub Releases.",
+	"description": "Jendela utama. Akses disk, jaringan, dan Dapodik lewat command NILAPOR sendiri.",
 	"windows": [
 		"main"
 	],
 	"permissions": [
-		"core:default",
-		"updater:default",
-		"process:allow-restart"
+		"core:default"
 	]
 }

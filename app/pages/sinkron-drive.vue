@@ -181,12 +181,16 @@
 
 	const pesanGuru = computed(() => [
 		`*Data rapor ${session.value?.sekolahNama ?? ""} lewat Google Drive*`,
-		"Buka NILAPOR di laptop → Laptop guru? Tarik data (atau menu Sinkron ke Admin) → pilih Google Drive, lalu isi:",
+		"Buka NILAPOR di laptop atau HP Android → Tarik data (atau menu Sinkron ke Admin) → pilih Google Drive, lalu isi:",
 		`Link: ${atur.folder || "(link folder NILAPOR)"}`,
 		...(atur.pakaiKode ? ["Kode Paket: dikirim terpisah oleh operator"] : []),
 		"Login pakai username & password guru masing-masing.",
 		"",
-		"Setelah nilai lengkap, tekan Buat File Kiriman lalu unggah filenya ke folder Kiriman yang terbuka di browser."
+		atur.relay
+			? "Setelah nilai lengkap, buka Sinkron ke Admin lalu tekan Kirim ke Drive."
+			: "Setelah nilai lengkap, tekan Buat File Kiriman lalu unggah filenya ke folder Kiriman yang terbuka di browser.",
+		"",
+		"Belum punya aplikasinya? Unduh di nilapor.permadi.dev/rilis"
 	].join("\n"));
 
 	// ===== Kiriman guru =====
@@ -265,7 +269,7 @@
 				variant="subtle"
 				icon="lucide:info"
 				title="Tanpa laptop admin standby"
-				description="Paket untuk guru dan kiriman dari guru dititipkan di Google Drive dalam bentuk file terenkripsi. Tanpa Kode Paket file itu tidak bisa dibuka, dan kiriman yang dipalsukan atau diubah orang lain akan ditolak. Sesi Online tetap bisa dipakai kapan saja."
+				description="Paket untuk guru dan kiriman dari guru dititipkan di Google Drive dalam bentuk file terenkripsi. Bagian tiap guru hanya terbuka dengan password guru itu (ditambah Kode Paket kalau dinyalakan), dan kiriman yang dipalsukan atau diubah orang lain akan ditolak. Sesi Online tetap bisa dipakai kapan saja."
 			/>
 
 			<PanelCard title="Pengaturan" icon="lucide:settings" description="Sekali saja di awal semester">

@@ -67,6 +67,9 @@
 		// Bawaan: semester berjalan kalau sudah ditarik, kalau tidak semester terbaru.
 		const cur = currentSemesterId();
 		form.semesterId = semesterList.value.find(s => s.value === cur)?.value ?? semesterList.value[0]?.value;
+		// HP guru yang belum pernah tarik data langsung ke halaman Tarik Data.
+		if (diAndroid() && !sekolahList.value.length)
+			await navigateTo("/sinkron");
 	});
 
 	async function submit() {
@@ -80,7 +83,7 @@
 			// Laptop guru hanya untuk guru; data admin tidak ada di sini.
 			if (isGuruMode.value && u.level !== "guru") {
 				await logout();
-				toast.add({ title: "Ini laptop guru", description: "Akun admin/siswa hanya bisa dipakai di laptop admin.", color: "warning" });
+				toast.add({ title: diAndroid() ? "Ini aplikasi HP guru" : "Ini laptop guru", description: "Akun admin/siswa hanya bisa dipakai di laptop admin.", color: "warning" });
 				return;
 			}
 			// Guru & siswa butuh sekolah + semester (data mereka per semester). Admin boleh masuk

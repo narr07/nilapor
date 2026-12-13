@@ -1,0 +1,17 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "desktop",
+	"description": "Khusus laptop: updater hanya memasang versi bertanda tangan dari GitHub Releases, lalu membuka ulang aplikasi.",
+	"platforms": [
+		"windows",
+		"macOS",
+		"linux"
+	],
+	"windows": [
+		"main"
+	],
+	"permissions": [
+		"updater:default",
+		"process:allow-restart"
+	]
+}

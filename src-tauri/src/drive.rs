@@ -319,7 +319,7 @@ pub async fn drive_relay_info(url: String, token: Option<String>) -> Result<Valu
 // Unggah file .nilapor dari folder Downloads lewat penghubung (paket: butuh token admin).
 #[tauri::command]
 pub async fn drive_unggah(app: AppHandle, url: String, path: String, jenis: String, token: Option<String>) -> Result<Value, String> {
-	let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+	let dir = crate::cmds::folder_simpan(&app)?;
 	let p = std::path::PathBuf::from(&path);
 	let nama = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
 	if !p.starts_with(&dir) || !nama.to_lowercase().ends_with(".nilapor") {
@@ -389,7 +389,7 @@ pub fn drive_buka_folder(url: String) -> Result<(), String> {
 
 fn simpan_downloads(app: &AppHandle, nama: &str, bytes: &[u8], timpa: bool) -> Result<String, String> {
 	if timpa {
-		let dir = app.path().download_dir().map_err(|e| format!("Folder Downloads tidak ditemukan: {e}"))?;
+		let dir = crate::cmds::folder_simpan(app)?;
 		std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 		let dest = dir.join(nama);
 		std::fs::write(&dest, bytes).map_err(|e| format!("Gagal menyimpan file: {e}"))?;

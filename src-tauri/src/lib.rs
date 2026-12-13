@@ -6,9 +6,10 @@ mod sesi;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	tauri::Builder::default()
-		.plugin(tauri_plugin_updater::Builder::new().build())
-		.plugin(tauri_plugin_process::init())
+	let builder = tauri::Builder::default();
+	#[cfg(desktop)]
+	let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
+	builder
 		.setup(|app| {
 			let dir = dapodik::data_dir(app.handle())?;
 			std::fs::create_dir_all(&dir)?;

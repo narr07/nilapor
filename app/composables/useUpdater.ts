@@ -24,6 +24,11 @@ export const useUpdater = () => {
 	// `silent`: tanpa pesan bila offline, gagal, atau tidak ada pembaruan (dipakai saat aplikasi dibuka).
 	const cek = async (silent = false) => {
 		if (!isTauri()) return false;
+		// Di HP, pembaruan lewat APK baru dari situs NILAPOR (updater hanya untuk laptop).
+		if (diAndroid()) {
+			if (!silent) error.value = "Di HP, perbarui dengan mengunduh APK terbaru dari nilapor.permadi.dev.";
+			return false;
+		}
 		if (!navigator.onLine) {
 			if (!silent) error.value = "Tidak ada koneksi internet.";
 			return false;

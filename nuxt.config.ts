@@ -102,6 +102,8 @@ export default defineNuxtConfig({
 				"lucide:camera",
 				"lucide:graduation-cap",
 				"lucide:hard-drive",
+				"lucide:laptop",
+				"lucide:smartphone",
 				"lucide:library",
 				"lucide:settings",
 				"lucide:square-pen"

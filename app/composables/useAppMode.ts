@@ -12,7 +12,8 @@ export function useAppMode() {
 	async function load() {
 		try {
 			const db = useDb();
-			mode.value = ((await db.getSetting("mode")) as AppMode) || "admin";
+			// HP Android selalu perangkat guru, bahkan sebelum tarik data pertama.
+			mode.value = diAndroid() ? "guru" : ((await db.getSetting("mode")) as AppMode) || "admin";
 			adminLaptop.value = mode.value === "admin"
 				&& (await db.scalar<number>("SELECT (SELECT COUNT(*) FROM webservice) + (SELECT COUNT(*) FROM rombel)")) > 0;
 		}

@@ -310,7 +310,11 @@
 				description="Nilai hanya bisa dilihat."
 			/>
 
-			<UTabs v-model="prId" :items="tabs" :content="false" />
+			<UTabs
+				v-model="prId"
+				:items="tabs"
+				:content="false"
+				class="overflow-x-auto" />
 
 			<UAlert
 				v-if="current?.terkunci"
@@ -351,7 +355,77 @@
 				:description="`Setiap siswa wajib punya ${ATURAN_DESKRIPSI}. Baris yang belum sesuai ditandai merah; mapel ini belum bisa dikirim sebelum semuanya sesuai.`"
 			/>
 
-			<div v-if="data" class="overflow-x-auto rounded-md border border-default">
+			<!-- HP: daftar TP + tombol isi satu kelas, lalu kartu per siswa -->
+			<div v-if="data" class="space-y-3 md:hidden">
+				<details v-if="data.tps.length" class="rounded-md border border-default p-3 text-sm">
+					<summary class="cursor-pointer font-medium">
+						Daftar TP ({{ data.tps.length }}) · isi satu kelas
+					</summary>
+					<ol class="mt-2 space-y-2">
+						<li v-for="(tp, i) in data.tps" :key="tp.id" class="flex items-start gap-2">
+							<UButton
+								size="xs"
+								variant="soft"
+								class="shrink-0"
+								:disabled="!bisaEdit"
+								@click="cycleKolom(tp.id)">
+								TP{{ i + 1 }}
+							</UButton>
+							<span class="text-muted">{{ tp.deskripsi }}</span>
+						</li>
+					</ol>
+					<p class="mt-2 text-xs text-muted">
+						Ketuk TPn untuk mengubah semua siswa sekaligus (✓ → ! → kosong).
+					</p>
+				</details>
+				<div
+					v-for="(s, i) in data.siswa"
+					:key="s.pesertaDidikId"
+					class="space-y-2 rounded-md border p-3"
+					:class="salahDeskripsi(s) ? 'border-error/50 bg-error/5' : 'border-default'">
+					<div class="flex items-center gap-2">
+						<span class="w-6 text-xs text-muted">{{ i + 1 }}</span>
+						<span class="flex-1 font-medium">{{ s.nama }}</span>
+						<input
+							:data-nilai-hp="i"
+							type="number"
+							min="0"
+							max="100"
+							inputmode="numeric"
+							:value="s.nilai ?? ''"
+							:disabled="!bisaEdit"
+							:aria-label="`Nilai ${s.nama}`"
+							placeholder="Nilai"
+							class="w-20 rounded border border-default bg-default px-2 py-1.5 text-center focus:border-primary focus:outline-none"
+							@change="setNilai(s, ($event.target as HTMLInputElement).value)">
+					</div>
+					<div v-if="data.tps.length" class="flex flex-wrap gap-1.5">
+						<button
+							v-for="(tp, j) in data.tps"
+							:key="tp.id"
+							class="min-w-14 cursor-pointer rounded-md border px-2 py-1 text-xs font-semibold transition"
+							:class="{
+								'border-success/40 bg-success/15 text-success': stateOf(s, tp.id) === 'optimal',
+								'border-warning/40 bg-warning/15 text-warning': stateOf(s, tp.id) === 'perlu',
+								'border-default text-muted': stateOf(s, tp.id) === 'none'
+							}"
+							:disabled="!bisaEdit"
+							:aria-label="`TP${j + 1} ${s.nama}`"
+							@click="cycleTp(s, tp.id)">
+							TP{{ j + 1 }} {{ stateOf(s, tp.id) === 'optimal' ? '✓' : stateOf(s, tp.id) === 'perlu' ? '!' : '' }}
+						</button>
+					</div>
+					<p v-if="salahDeskripsi(s)" class="flex items-center gap-1 text-xs font-medium text-error">
+						<UIcon name="lucide:circle-alert" class="size-3.5 shrink-0" />
+						{{ !s.optimal.length && !s.perlu.length ? "Belum ada centang TP" : !s.optimal.length ? "Belum ada TP tercapai (✓)" : !s.perlu.length ? "Belum ada TP perlu bantuan (!)" : `Deskripsi lebih dari ${maksDeskripsi} karakter` }}
+					</p>
+					<p v-if="deskripsi(s)" class="text-xs text-muted">
+						{{ deskripsi(s) }}
+					</p>
+				</div>
+			</div>
+
+			<div v-if="data" class="hidden overflow-x-auto rounded-md border border-default md:block">
 				<table class="w-full text-sm">
 					<thead class="bg-elevated/50 text-xs text-muted">
 						<tr>
@@ -437,7 +511,7 @@
 				</table>
 			</div>
 
-			<p v-if="data?.tps.length" class="text-xs text-muted">
+			<p v-if="data?.tps.length" class="hidden text-xs text-muted md:block">
 				Klik kotak TP: sekali <span class="font-bold text-success">✓</span> tercapai optimal, dua kali <span class="font-bold text-warning">!</span> perlu bantuan, tiga kali kosong.
 				Klik judul TP untuk mengubah satu kelas sekaligus. Enter di kolom nilai pindah ke siswa berikutnya.
 				Aturan deskripsi: setiap siswa wajib punya <b>minimal 1 <span class="text-success">✓</span> dan 1 <span class="text-warning">!</span></b>.

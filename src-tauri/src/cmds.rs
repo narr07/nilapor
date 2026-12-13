@@ -319,6 +319,16 @@ pub fn buka_tautan(url: String) -> Result<(), String> {
 	open_in_explorer(std::path::Path::new(&url))
 }
 
+// Tempat file buatan aplikasi (Excel, paket, kiriman): Downloads di laptop. Di Android folder
+// Downloads umum tidak bisa ditulis langsung, jadi dipakai folder milik aplikasi.
+pub fn folder_simpan(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+	#[cfg(not(target_os = "android"))]
+	let dir = app.path().download_dir().map_err(|e| format!("Folder Downloads tidak ditemukan: {e}"))?;
+	#[cfg(target_os = "android")]
+	let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("berkas");
+	Ok(dir)
+}
+
 pub fn open_in_explorer(dir: &std::path::Path) -> Result<(), String> {
 	#[cfg(target_os = "windows")]
 	let cmd = "explorer";
@@ -435,7 +445,7 @@ pub async fn users_set_password(app: tauri::AppHandle, items: Vec<SetPassword>) 
 // dari frontend diabaikan, jadi file tidak bisa ditulis ke luar Downloads.
 #[tauri::command(async)]
 pub fn save_to_downloads(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
-	let dir = app.path().download_dir().map_err(|e| format!("Folder Downloads tidak ditemukan: {e}"))?;
+	let dir = folder_simpan(&app)?;
 	std::fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder Downloads: {e}"))?;
 
 	let name = std::path::Path::new(&file_name);

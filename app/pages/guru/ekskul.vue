@@ -287,7 +287,7 @@
 					:items="ekskulList"
 					icon="lucide:trophy"
 					aria-label="Ekstrakurikuler"
-					class="w-44"
+					class="w-full sm:w-44"
 				/>
 				<UBadge
 					v-else
@@ -302,13 +302,13 @@
 					:items="kelasItems"
 					icon="lucide:layers"
 					aria-label="Kelas"
-					class="w-40" />
+					class="w-full sm:w-40" />
 				<UInput
 					v-model="cari"
 					icon="lucide:search"
 					placeholder="Cari siswa…"
 					aria-label="Cari siswa"
-					class="w-48" />
+					class="w-full sm:w-48" />
 				<UBadge
 					class="ms-auto tabular-nums"
 					variant="subtle"
@@ -330,8 +330,8 @@
 				v-if="isGuruMode"
 				color="info"
 				variant="subtle"
-				icon="lucide:laptop"
-				title="Tersimpan di laptop ini"
+				icon="lucide:hard-drive"
+				title="Tersimpan di perangkat ini"
 				description="Setelah selesai, kirim ke admin lewat menu Sinkron ke Admin."
 				:actions="[{ label: 'Buka Sinkron', to: '/sinkron', icon: 'lucide:arrow-right', variant: 'soft' }]"
 			/>
@@ -382,7 +382,50 @@
 				<USkeleton v-for="i in 6" :key="i" class="h-11 w-full" />
 			</div>
 
-			<div v-else class="overflow-x-auto rounded-md border border-default">
+			<!-- HP: kartu per siswa -->
+			<div v-if="!loading" class="space-y-2 md:hidden">
+				<div
+					v-for="(s, i) in tampil"
+					:key="s.pesertaDidikId"
+					class="space-y-2 rounded-md border border-default p-3">
+					<div class="flex items-baseline gap-2">
+						<span class="w-6 text-xs text-muted tabular-nums">{{ i + 1 }}</span>
+						<span class="flex-1 font-medium">{{ s.nama }}</span>
+						<span class="text-xs text-muted">{{ s.kelas ?? "–" }}</span>
+					</div>
+					<div class="flex gap-1.5" role="radiogroup" :aria-label="`Predikat ${s.nama}`">
+						<UButton
+							v-for="p in PREDIKAT"
+							:key="p.value"
+							size="sm"
+							class="flex-1 justify-center"
+							:color="s.predikat === p.value ? p.warna : 'neutral'"
+							:variant="s.predikat === p.value ? 'solid' : 'outline'"
+							role="radio"
+							:aria-checked="s.predikat === p.value"
+							:aria-label="p.label"
+							@click="setPredikat(s, p.value)"
+						>
+							{{ p.value }}
+						</UButton>
+					</div>
+					<UTextarea
+						:model-value="s.keterangan"
+						:maxlength="KETERANGAN_MAX"
+						:rows="2"
+						autoresize
+						class="w-full"
+						:placeholder="keteranganEkskul(s.predikat, ekskulNama) || 'Pilih predikat dulu'"
+						:aria-label="`Keterangan ${s.nama}`"
+						@update:model-value="setKeterangan(s, String($event))"
+					/>
+				</div>
+				<p v-if="!tampil.length" class="py-8 text-center text-sm text-muted">
+					{{ cari || kelasFilter !== "*" ? "Tidak ada siswa yang cocok." : "Ekskul ini belum punya anggota." }}
+				</p>
+			</div>
+
+			<div v-if="!loading" class="hidden overflow-x-auto rounded-md border border-default md:block">
 				<table class="w-full text-sm">
 					<thead class="bg-elevated/50 text-xs text-muted">
 						<tr>
