@@ -1,8 +1,9 @@
 <script setup lang="ts">
+	import type { HasilKirimNilai, DapodikMatev } from "~/composables/useKirimDapodik";
+
 	import * as XLSX from "xlsx";
 	import { invoke } from "@tauri-apps/api/core";
-	import type { DapodikMatev } from "~/composables/useKirimDapodik";
-
+	
 	// Fitur Kirim ke Dapodik (Tes Koneksi → Kirim Matev → Kirim Nilai).
 	// Menggunakan REST API Web Service Dapodik (postMatevRapor & postNilai).
 
@@ -186,7 +187,7 @@
 
 			let summary = `${res.berhasilDibuat} mata evaluasi baru berhasil didaftarkan.\n${res.sudahAda} mata evaluasi sudah ada sebelumnya.`;
 			if (res.gagal > 0) summary += `\n${res.gagal} mata evaluasi gagal.`;
-			if (res.warnings.length) summary += `\n\nCatatan:\n${res.warnings.join("\n")}`;
+			summary += catatanHasil(res);
 
 			await swal.success("Pengiriman Matev Selesai", summary);
 		}
@@ -242,7 +243,7 @@
 
 			let summary = `${res.berhasilDibuat} mata evaluasi baru berhasil didaftarkan.\n${res.sudahAda} mata evaluasi sudah ada sebelumnya.`;
 			if (res.gagal > 0) summary += `\n${res.gagal} gagal didaftarkan.`;
-			if (res.warnings.length) summary += `\n\nCatatan:\n${res.warnings.join("\n")}`;
+			summary += catatanHasil(res);
 
 			await swal.success(`Matev ${rombelNama} Selesai`, summary);
 		}
@@ -256,6 +257,38 @@
 			sedangBerjalan.value = false;
 			rombelSedangProsesMatev.value = null;
 		}
+	}
+
+	// Bagian "Gagal" dan "Catatan" di kotak hasil: mapel (dan siswa) yang ditolak beserta pesan
+	// dari Dapodik, supaya jelas apa yang harus dibetulkan. Paling banyak 8 baris.
+	function catatanHasil(res: { rincian: { mapel: string, siswa?: string, status: string, pesan?: string }[], warnings: string[] }) {
+		const gagal = res.rincian.filter(r => r.status === "gagal");
+		const baris = gagal.slice(0, 8).map(r => `• ${r.mapel}${r.siswa ? ` (${r.siswa})` : ""}: ${r.pesan || "ditolak Dapodik tanpa keterangan"}`);
+		if (gagal.length > 8)
+			baris.push(`…dan ${gagal.length - 8} lainnya`);
+		const pesanGagal = new Set(gagal.map(r => r.pesan));
+		const catatan = res.warnings.filter(w => !pesanGagal.has(w));
+		return (baris.length ? `\n\nYang gagal:\n${baris.join("\n")}` : "")
+			+ (catatan.length ? `\n\nCatatan:\n${catatan.join("\n")}` : "");
+	}
+
+	// Hasil kirim nilai terakhir per kelas & mapel (selama halaman ini terbuka): berapa yang sudah
+	// ada di Dapodik dan siapa yang gagal beserta alasannya.
+	interface StatusKirim { ok: number, gagal: string[] }
+	const statusKirim = ref<Record<string, Record<string, StatusKirim>>>({});
+	function catatStatusKirim(rincian: HasilKirimNilai["rincian"], rombelId?: string) {
+		const baru: Record<string, Record<string, StatusKirim>> = {};
+		for (const r of rincian) {
+			const kelas = r.rombel ?? rombelId;
+			if (!kelas)
+				continue;
+			const st = ((baru[kelas] ??= {})[r.mapel] ??= { ok: 0, gagal: [] });
+			if (r.status === "gagal")
+				st.gagal.push(`${r.siswa}: ${r.pesan || "ditolak Dapodik"}`);
+			else
+				st.ok++;
+		}
+		statusKirim.value = { ...statusKirim.value, ...baru };
 	}
 
 	// ===== Aksi Kirim Nilai =====
@@ -281,6 +314,7 @@
 				modalTotal.value = tot;
 				tambahLog(msg);
 			});
+			catatStatusKirim(res.rincian);
 
 			tambahLog("Selesai!");
 
@@ -291,7 +325,7 @@
 
 			let summary = `${res.terkirimBaru} nilai baru berhasil disimpan ke Dapodik.\n${res.diperbarui} nilai berhasil diperbarui.\n${res.sama} nilai sudah sama (dilewati).`;
 			if (res.gagal > 0) summary += `\n${res.gagal} nilai gagal dikirim.`;
-			if (res.warnings.length) summary += `\n\nCatatan:\n${res.warnings.join("\n")}`;
+			summary += catatanHasil(res);
 
 			await swal.success("Pengiriman Nilai Selesai", summary);
 		}
@@ -329,6 +363,7 @@
 				modalTotal.value = tot;
 				tambahLog(msg);
 			});
+			catatStatusKirim(res.rincian, rombelId);
 
 			tambahLog("Selesai!");
 
@@ -339,7 +374,7 @@
 
 			let summary = `${res.terkirimBaru} nilai baru tersimpan.\n${res.diperbarui} nilai diperbarui.\n${res.sama} nilai sudah sama (dilewati).`;
 			if (res.gagal > 0) summary += `\n${res.gagal} nilai gagal dikirim.`;
-			if (res.warnings.length) summary += `\n\nCatatan:\n${res.warnings.join("\n")}`;
+			summary += catatanHasil(res);
 
 			await swal.success(`Nilai ${rombelNama} Selesai`, summary);
 		}
@@ -606,6 +641,23 @@
 							>
 								{{ m.dinilai }}/{{ m.siswa }} dinilai
 							</UBadge>
+							<UTooltip
+								v-if="statusKirim[k.id]?.[m.mapel]"
+								:text="statusKirim[k.id]![m.mapel]!.gagal.length
+									? `Gagal terkirim:\n${statusKirim[k.id]![m.mapel]!.gagal.join('\n')}`
+									: 'Semua nilai yang dikirim sudah ada di Dapodik'"
+								:ui="{ content: 'h-auto max-w-md whitespace-pre-line', text: 'whitespace-pre-line' }"
+							>
+								<UBadge
+									:color="statusKirim[k.id]![m.mapel]!.gagal.length ? 'error' : 'success'"
+									variant="subtle"
+									size="sm"
+									class="tabular-nums"
+									:icon="statusKirim[k.id]![m.mapel]!.gagal.length ? 'lucide:circle-x' : 'lucide:upload'"
+								>
+									di Dapodik {{ statusKirim[k.id]![m.mapel]!.ok }}/{{ statusKirim[k.id]![m.mapel]!.ok + statusKirim[k.id]![m.mapel]!.gagal.length }}
+								</UBadge>
+							</UTooltip>
 						</li>
 					</ul>
 				</PanelCard>
@@ -613,7 +665,18 @@
 		</div>
 
 		<!-- Modal Progress Kirim -->
-		<UModal v-model:open="modalOpen" :prevent-close="sedangBerjalan">
+		<!-- Modal tertutup saat proses masih jalan (mis. Alt+Tab): tombol ini membukanya lagi. -->
+		<UButton
+			v-if="sedangBerjalan && !modalOpen"
+			class="fixed right-6 bottom-6 z-50 shadow-lg"
+			icon="lucide:loader-2"
+			:ui="{ leadingIcon: 'animate-spin' }"
+			label="Lihat proses pengiriman"
+			@click="modalOpen = true"
+		/>
+
+		<!-- Selama proses berjalan, modal tidak bisa ditutup dengan klik di luar atau Esc. -->
+		<UModal v-model:open="modalOpen" :dismissible="!sedangBerjalan">
 			<template #content>
 				<div class="p-6 space-y-4">
 					<div class="flex items-center gap-3">

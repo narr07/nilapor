@@ -95,6 +95,10 @@ function joinTp(list: string[]) {
 // Aturan sekolah: deskripsi tiap siswa per mapel wajib memuat minimal 1 TP tercapai optimal (✓)
 // DAN minimal 1 TP perlu bantuan (!). Hanya ✓ saja atau hanya ! saja belum boleh.
 export const ATURAN_DESKRIPSI = "minimal 1 TP tercapai (✓) dan 1 TP perlu bantuan (!)";
+
+// Kolom ket_kognitif di Dapodik varchar(300): deskripsi yang lebih panjang ditolak saat dikirim.
+// 1 ✓ + 1 ! selalu muat (TP maks. 100 karakter); centang lebih banyak bisa melewati batas.
+export const DESKRIPSI_MAX = 300;
 export const deskripsiSah = (optimal: readonly unknown[], perlu: readonly unknown[]) => optimal.length >= 1 && perlu.length >= 1;
 
 // Deskripsi capaian kompetensi dari centang TP, satu kalimat sesuai EYD:

@@ -179,7 +179,8 @@
 
 	// Baris yang belum memenuhi aturan deskripsi (minimal 1 ✓ dan 1 !). Baris tanpa nilai & centang
 	// sama sekali dianggap "belum diisi", bukan salah.
-	const salahDeskripsi = (s: SheetSiswa) => (s.nilai !== null || s.optimal.length || s.perlu.length) && !deskripsiSah(s.optimal, s.perlu);
+	const salahDeskripsi = (s: SheetSiswa) => (s.nilai !== null || s.optimal.length || s.perlu.length)
+		&& (!deskripsiSah(s.optimal, s.perlu) || deskripsi(s).length > DESKRIPSI_MAX);
 	const jumlahSalah = computed(() => data.value?.siswa.filter(salahDeskripsi).length ?? 0);
 
 	function deskripsi(s: SheetSiswa) {
@@ -339,7 +340,7 @@
 				variant="subtle"
 				icon="lucide:circle-alert"
 				:title="`${jumlahSalah} siswa belum sesuai aturan deskripsi`"
-				:description="`Setiap siswa wajib punya ${ATURAN_DESKRIPSI}. Baris yang belum sesuai ditandai merah; mapel ini belum bisa dikirim sebelum semuanya sesuai.`"
+				:description="`Setiap siswa wajib punya ${ATURAN_DESKRIPSI}, dan deskripsinya maksimal ${DESKRIPSI_MAX} karakter (batas Dapodik). Baris yang belum sesuai ditandai merah; mapel ini belum bisa dikirim sebelum semuanya sesuai.`"
 			/>
 
 			<div v-if="data" class="overflow-x-auto rounded-md border border-default">
@@ -410,7 +411,7 @@
 							<td class="p-2 text-xs text-muted">
 								<p v-if="salahDeskripsi(s)" class="mb-0.5 flex items-center gap-1 font-medium text-error">
 									<UIcon name="lucide:circle-alert" class="size-3.5 shrink-0" />
-									{{ !s.optimal.length && !s.perlu.length ? "Belum ada centang TP" : !s.optimal.length ? "Belum ada TP tercapai (✓)" : "Belum ada TP perlu bantuan (!)" }}
+									{{ !s.optimal.length && !s.perlu.length ? "Belum ada centang TP" : !s.optimal.length ? "Belum ada TP tercapai (✓)" : !s.perlu.length ? "Belum ada TP perlu bantuan (!)" : `Deskripsi ${deskripsi(s).length} karakter, maksimal ${DESKRIPSI_MAX} untuk Dapodik. Kurangi centang TP.` }}
 								</p>
 								{{ deskripsi(s) || "—" }}
 							</td>

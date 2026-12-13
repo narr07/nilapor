@@ -1,4 +1,4 @@
-import { deskripsiCapaian, semesterKe, KODE_GURU_KELAS } from "~/utils/kurikulum";
+import { deskripsiCapaian, DESKRIPSI_MAX, semesterKe, KODE_GURU_KELAS } from "~/utils/kurikulum";
 import { pilihUpdater, type DapodikPengguna } from "~/utils/updaterDapodik";
 import { DapodikError, dapodikGet, dapodikPost, useDapodikSync } from "./useDapodikSync";
 
@@ -41,8 +41,19 @@ export interface HasilKirimNilai {
 	diperbarui: number
 	sama: number
 	gagal: number
-	rincian: { mapel: string, siswa: string, nilai: number, status: "baru" | "update" | "sama" | "gagal", pesan?: string }[]
+	rincian: { mapel: string, siswa: string, nilai: number, status: "baru" | "update" | "sama" | "gagal", pesan?: string, rombel?: string }[]
 	warnings: string[]
+}
+
+const KIRIM_SEKALIGUS = 4;
+
+async function jalankanParalel(tugas: (() => Promise<void>)[], sekaligus: number) {
+	let berikut = 0;
+	const pekerja = async () => {
+		while (berikut < tugas.length)
+			await tugas[berikut++]!();
+	};
+	await Promise.all(Array.from({ length: Math.min(sekaligus, tugas.length) }, pekerja));
 }
 
 function updaterDapodik(matev: DapodikMatev[], pengguna: DapodikPengguna[]) {
@@ -125,7 +136,7 @@ export function useKirimDapodik() {
 
 		const nowStr = new Date().toLocaleString("sv-SE");
 
-		for (const m of mapelRows) {
+		for (const [urutan, m] of mapelRows.entries()) {
 			const kode = String(m.kode_mapel);
 			const exists = rombelMatev.some(em =>
 				String(em.mata_pelajaran_id).trim() === kode.trim()
@@ -157,7 +168,8 @@ export function useKirimDapodik() {
 				id_evaluasi: crypto.randomUUID(),
 				nm_mata_evaluasi: m.nama,
 				a_dari_template: "1",
-				no_urut: String(m.urutan || 1),
+				// Nomor urut di rapor kelas ini (1, 2, 3, …), bukan angka urutan internal template.
+				no_urut: String(urutan + 1),
 				kkm_kognitif: "0.00",
 				kkm_psikomotorik: "0.00",
 				rombongan_belajar_id: rombelId,
@@ -308,6 +320,7 @@ export function useKirimDapodik() {
 
 		let processed = 0;
 		const total = siapKirim.length;
+		const antrian: (() => Promise<void>)[] = [];
 		const nowStr = new Date().toLocaleString("sv-SE");
 		const raporKe = String(semesterKe(sem));
 
@@ -356,13 +369,16 @@ export function useKirimDapodik() {
 			}
 
 			for (const r of rows) {
-				processed++;
-				onProgress?.(`Mengirim ${mapelNama}: ${r.siswa_nama} (${processed}/${total})...`, processed, total);
+				const maju = () => {
+					processed++;
+					onProgress?.(`Mengirim ${mapelNama}: ${r.siswa_nama} (${processed}/${total})...`, processed, total);
+				};
 
 				if (!r.anggota_rombel_id) {
 					hasil.gagal++;
 					const warn = `Siswa ${r.siswa_nama} tidak memiliki anggota_rombel_id di Dapodik.`;
 					hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: warn });
+					maju();
 					continue;
 				}
 
@@ -384,8 +400,17 @@ export function useKirimDapodik() {
 					if (nilaiSama && ketSama) {
 						hasil.sama++;
 						hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "sama", pesan: "Sudah sama di Dapodik" });
+						maju();
 						continue;
 					}
+				}
+
+				// Dapodik menolak deskripsi > 300 karakter (varchar(300)); tidak usah dikirim.
+				if (ketKognitif.length > DESKRIPSI_MAX) {
+					hasil.gagal++;
+					hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: `deskripsi ${ketKognitif.length} karakter, maksimal ${DESKRIPSI_MAX} di Dapodik. Kurangi centang TP di Input Nilai.` });
+					maju();
+					continue;
 				}
 
 				const isUpdate = Boolean(existing);
@@ -406,29 +431,38 @@ export function useKirimDapodik() {
 					updater_id: matev.updater_id || defaultUpdaterId
 				};
 
-				try {
-					const res = await dapodikPost(ws, "postNilai?table=rapor", sem, payload);
-					if (res.success) {
-						if (isUpdate) {
-							hasil.diperbarui++;
-							hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "update", pesan: "Diperbarui di Dapodik" });
+				antrian.push(async () => {
+					try {
+						const res = await dapodikPost(ws, "postNilai?table=rapor", sem, payload);
+						if (res.success) {
+							if (isUpdate) {
+								hasil.diperbarui++;
+								hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "update", pesan: "Diperbarui di Dapodik" });
+							}
+							else {
+								hasil.terkirimBaru++;
+								hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "baru", pesan: "Berhasil dikirim ke Dapodik" });
+							}
 						}
 						else {
-							hasil.terkirimBaru++;
-							hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "baru", pesan: "Berhasil dikirim ke Dapodik" });
+							hasil.gagal++;
+							hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: res.message });
 						}
 					}
-					else {
+					catch (err) {
 						hasil.gagal++;
-						hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: res.message });
+						hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: pesanError(err) });
 					}
-				}
-				catch (err) {
-					hasil.gagal++;
-					hasil.rincian.push({ mapel: mapelNama, siswa: r.siswa_nama, nilai: r.nilai!, status: "gagal", pesan: pesanError(err) });
-				}
+					finally {
+						maju();
+					}
+				});
 			}
 		}
+
+		// Nilai dikirim beberapa sekaligus: jauh lebih cepat dari satu per satu, tapi tidak
+		// sampai membebani server Dapodik di laptop sekolah.
+		await jalankanParalel(antrian, KIRIM_SEKALIGUS);
 
 		return hasil;
 	}
@@ -464,7 +498,7 @@ export function useKirimDapodik() {
 			gabungan.diperbarui += h.diperbarui;
 			gabungan.sama += h.sama;
 			gabungan.gagal += h.gagal;
-			gabungan.rincian.push(...h.rincian);
+			gabungan.rincian.push(...h.rincian.map(x => ({ ...x, rombel: r.rombongan_belajar_id })));
 			gabungan.warnings.push(...h.warnings);
 		}
 
