@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { isTauri } from "@tauri-apps/api/core";
+	import { isTauri } from "~/utils/jembatan";
 
 	// Cek pembaruan diam-diam saat aplikasi dibuka, hanya bila ada internet. Tidak mengunduh apa
 	// pun sebelum pengguna menekan "Update sekarang". Akun siswa tidak ditawari pembaruan.

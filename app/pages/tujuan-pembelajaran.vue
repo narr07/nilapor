@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Bank TP: per mapel + tingkat + semester, tidak terikat tahun ajaran — TP tahun lalu otomatis
 	// muncul lagi. Guru: mapel yang diampu saja. Admin: semua mapel & kelas, plus rekap dan import

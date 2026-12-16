@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 	import type { JalurSinkron, KelasSiap } from "~/composables/useGuruSync";
 
 	const hp = diAndroid();

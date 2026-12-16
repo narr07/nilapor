@@ -1,7 +1,8 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
-	// Admin membuka akses sementara supaya guru bisa tarik data / kirim nilai dari rumah.
+	// Admin membuka akses sementara. Guru membuka link di browser HP/laptop (tanpa pasang aplikasi)
+	// dan isiannya langsung tersimpan ke laptop ini; aplikasi NILAPOR guru tetap bisa tarik/kirim.
 	// Server mati lagi saat sesi ditutup (atau aplikasi ditutup) — link otomatis tidak berlaku.
 
 	interface SesiInfo {
@@ -61,10 +62,11 @@
 
 	const pesan = computed(() => [
 		`*Sesi NILAPOR ${session.value?.sekolahNama ?? ""}*`,
-		"Buka aplikasi NILAPOR di laptop → Sinkron ke Admin, lalu isi:",
+		"Buka link ini di browser HP/laptop, lalu masuk dengan username & password guru masing-masing:",
 		`Link: ${link.value}`,
 		`PIN: ${info.value?.pin ?? ""}`,
-		"Login pakai username & password guru masing-masing."
+		"Isian nilai langsung tersimpan ke admin, tidak perlu pasang aplikasi.",
+		"(Pengguna aplikasi NILAPOR: menu Sinkron ke Admin, tempel link & PIN yang sama.)"
 	].join("\n"));
 
 	async function salin(text: string, label: string) {
@@ -99,10 +101,10 @@
 			<div class="text-center">
 				<UIcon name="lucide:globe" class="size-12 text-primary" />
 				<h2 class="mt-2 text-xl font-semibold">
-					Buka akses untuk laptop guru
+					Buka akses untuk guru
 				</h2>
 				<p class="mt-1 text-muted">
-					Guru menarik data kelas lalu mengisi nilai tanpa internet. Buka sesi hanya saat ada guru yang mau tarik data atau kirim nilai.
+					Guru cukup membuka link di browser HP atau laptop, masuk dengan akun guru dan PIN, lalu mengisi nilai. Isiannya langsung tersimpan ke laptop ini selama sesi terbuka.
 				</p>
 			</div>
 			<div class="grid gap-4 sm:grid-cols-2">
@@ -125,7 +127,7 @@
 				<UPageCard
 					title="Wi-Fi sekolah saja"
 					icon="lucide:wifi"
-					description="Tanpa internet. Hanya laptop yang tersambung ke jaringan yang sama dengan laptop admin."
+					description="Tanpa internet. Hanya HP/laptop yang tersambung ke Wi-Fi yang sama dengan laptop admin."
 					variant="subtle"
 					:ui="{ leading: 'p-2.5 rounded-full bg-primary/10 ring ring-inset ring-primary/25' }"
 				>
@@ -149,6 +151,11 @@
 			<div class="grid gap-4 lg:grid-cols-[1fr_280px]">
 				<PanelCard title="Kirim ke grup guru" icon="lucide:send">
 					<div class="space-y-3">
+						<UAlert
+							color="info"
+							variant="subtle"
+							icon="lucide:monitor-smartphone"
+							description="Guru membuka link di browser (Chrome di HP juga bisa), masuk dengan akun guru + PIN. Isian langsung tersimpan ke laptop ini. Biarkan laptop menyala dan sesi terbuka selama guru mengisi." />
 						<div v-if="info.publicUrl">
 							<p class="text-xs text-muted uppercase">
 								Link online <span class="normal-case">· lewat {{ penyedia }}</span>
@@ -213,7 +220,7 @@
 						<UIcon :name="l.ok ? 'lucide:circle-check' : 'lucide:circle-x'" class="size-4 shrink-0" :class="l.ok ? 'text-success' : 'text-error'" />
 						<span class="w-14 shrink-0 text-xs text-muted">{{ l.waktu.slice(11, 16) }}</span>
 						<span class="w-48 shrink-0 truncate font-medium">{{ l.nama }}</span>
-						<span class="w-28 shrink-0">{{ l.aksi }}</span>
+						<span class="w-52 shrink-0 truncate">{{ l.aksi }}</span>
 						<span class="flex-1 truncate text-muted">{{ l.detail }}</span>
 					</li>
 				</ul>

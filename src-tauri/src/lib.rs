@@ -3,6 +3,7 @@ mod dapodik;
 mod db;
 mod drive;
 mod sesi;
+mod web;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -15,6 +16,7 @@ pub fn run() {
 			std::fs::create_dir_all(&dir)?;
 			tauri::Manager::manage(app, db::open(&dir));
 			tauri::Manager::manage(app, sesi::SesiState::default());
+			tauri::Manager::manage(app, web::WebState::default());
 			tauri::Manager::manage(app, drive::DriveState::default());
 			Ok(())
 		})

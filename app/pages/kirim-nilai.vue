@@ -2,7 +2,7 @@
 	import type { HasilKirimNilai, DapodikMatev } from "~/composables/useKirimDapodik";
 
 	import * as XLSX from "xlsx";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 	
 	// Fitur Kirim ke Dapodik (Tes Koneksi → Kirim Matev → Kirim Nilai).
 	// Menggunakan REST API Web Service Dapodik (postMatevRapor & postNilai).

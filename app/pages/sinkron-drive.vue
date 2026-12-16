@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Sinkron lewat Google Drive (tanpa admin standby): admin membuat Paket Guru terenkripsi dan
 	// mengunggahnya ke folder Drive publik, guru menarik dari link itu, lalu mengunggah File Kiriman

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { DropdownMenuItem, TableColumn } from "@nuxt/ui";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	interface UserRow {
 		id: number

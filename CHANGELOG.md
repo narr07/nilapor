@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (16 Desember 2026)
+
+### Guru mengisi lewat browser
+
+- Link Sesi Online dan Sesi Lokal kini bisa dibuka langsung di browser laptop atau HP, tanpa memasang aplikasi. Guru memasukkan PIN sesi (otomatis terisi dari link), username, dan password.
+- Setiap isian nilai, data wali kelas, dan nilai ekskul tersimpan langsung ke laptop admin sekitar satu detik setelah guru berhenti mengetik. Tidak ada langkah tarik data atau kirim.
+- Penanda di sidebar menunjukkan isian sudah tersimpan di admin, sedang dikirim, atau gagal (bisa diklik untuk mencoba lagi).
+- Nilai dari browser tidak dikunci, jadi guru masih bisa memperbaikinya selama sesi terbuka. Nilai yang sudah dikunci admin tetap tidak bisa diubah.
+- Lewat browser, guru hanya bisa menyentuh data pembelajarannya sendiri. Database admin tidak bisa diakses langsung dari browser.
+- Menutup sesi membuat guru yang masih membuka browser kembali ke layar masuk.
+- Pesan WhatsApp dari halaman Sesi Online sekarang mengajak guru membuka link di browser.
+- Sinkron lewat Google Drive tetap memerlukan aplikasi NILAPOR di laptop atau HP guru.
+
 ## 0.3.0 (13 Desember 2026)
 
 ### Aplikasi Android untuk guru

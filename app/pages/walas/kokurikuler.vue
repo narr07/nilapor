@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Padanan e-Rapor: Input Nilai Kokurikuler + Deskripsi Kokurikuler (koordinator), diringkas:
 	// wali kelas = koordinator kelasnya. Capaian per dimensi sekali klik (B → C → M → kosong),

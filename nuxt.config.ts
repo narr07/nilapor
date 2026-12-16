@@ -74,6 +74,10 @@ export default defineNuxtConfig({
 				// Ikon di dalam <script> (menu dropdown) juga tidak tertangkap pemindai.
 				"lucide:chevron-down",
 				"lucide:cloud",
+				// Status simpan di browser (StatusSimpanBrowser.vue).
+				"lucide:cloud-check",
+				"lucide:cloud-off",
+				"lucide:loader-circle",
 				"lucide:building-2",
 				"lucide:zap",
 				"lucide:plug",

@@ -1,6 +1,6 @@
 [package]
 name = "nilapor"
-version = "0.3.0"
+version = "0.4.0"
 description = "NILAPOR - Rapor SD Kurikulum Merdeka, terhubung ke Web Service Dapodik"
 authors = ["narr07"]
 license = "MIT"
@@ -20,7 +20,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "process", "io-util", "sync", "time"] }
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+# hooks + limits: penjaga SQL ruang kerja guru di browser (web.rs).
+rusqlite = { version = "0.32", features = ["bundled", "backup", "hooks", "limits"] }
 # TLS dipilih per platform di bawah: desktop memakai TLS sistem operasi, Android memakai rustls
 # karena OpenSSL tidak tersedia di sana.
 reqwest = { version = "0.12", default-features = false, features = ["json", "charset", "http2"] }

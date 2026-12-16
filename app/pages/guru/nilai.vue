@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import type { Mengajar } from "~/composables/useMengajar";
 	import type { SheetMapel, SheetSiswa } from "~/utils/nilaiExcel";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Gabungan menu e-Rapor: Input Nilai Rapor + Import Nilai + Nilai Tersimpan + Deskripsi Tersimpan.
 	// Kelas langsung terpilih, mapel jadi tab, nilai & centang TP satu baris, tersimpan otomatis.

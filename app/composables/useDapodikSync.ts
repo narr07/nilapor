@@ -1,5 +1,5 @@
 import type { SqlStatement } from "./useDb";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../utils/jembatan";
 
 export interface WebService {
 	id: number

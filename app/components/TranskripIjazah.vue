@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Padanan e-Rapor: menu Transkrip Ijazah (Import Nomor Ijazah, Setting, Mapping Mapel, Input/Import Nilai,
 	// Cetak) digabung jadi satu halaman. Mapel transkrip = mapel rapor yang "Transkrip"-nya aktif

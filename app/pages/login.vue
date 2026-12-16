@@ -1,9 +1,10 @@
 <script setup lang="ts">
-	import { invoke, isTauri } from "@tauri-apps/api/core";
+	import { invoke, isTauri } from "~/utils/jembatan";
 
 	definePageMeta({ layout: "auth" });
 
-	const { login, session, logout } = useAuth();
+	const { login, masukBrowser, session, logout } = useAuth();
+	const route = useRoute();
 	const db = useDb();
 	const toast = useToast();
 	const appConfig = useAppConfig();
@@ -49,13 +50,21 @@
 	const sekolahList = ref<{ label: string, value: string }[]>([]);
 	const semesterList = ref<{ label: string, value: string }[]>([]);
 	const inTauri = isTauri();
+	// Lewat browser: PIN sesi dari admin (boleh sudah ada di link, ?pin=123456).
+	const pin = ref(typeof route.query.pin === "string" ? route.query.pin : "");
+	const sekolahBrowser = ref("");
 	const { load: loadMode, isGuruMode, adminLaptop } = useAppMode();
 
 	onMounted(async () => {
 		if (session.value)
 			return navigateTo("/");
-		if (!inTauri)
+		if (!inTauri) {
+			// Nama sekolah dari laptop admin (tanpa login), supaya guru yakin link-nya benar.
+			fetch("/api/info").then(r => r.json()).then((i) => {
+				sekolahBrowser.value = i?.sekolah ?? "";
+			}).catch(() => {});
 			return;
+		}
 		await loadMode();
 		const [sekolah, semester] = await Promise.all([
 			db.query<{ sekolah_id: string, nama: string }>("SELECT sekolah_id, nama FROM sekolah ORDER BY nama"),
@@ -72,7 +81,28 @@
 			await navigateTo("/sinkron");
 	});
 
+	async function submitBrowser() {
+		if (!form.username || !form.password || !pin.value.trim()) {
+			toast.add({ title: "Username, password, dan PIN sesi wajib diisi", color: "warning" });
+			return;
+		}
+		loading.value = true;
+		try {
+			const u = await masukBrowser({ pin: pin.value, username: form.username, password: form.password });
+			toast.add({ title: "Sukses", description: `Selamat datang, ${u.nama}. Isian Anda langsung tersimpan ke admin.`, color: "success", icon: "lucide:circle-check" });
+			await navigateTo("/");
+		}
+		catch (e) {
+			toast.add({ title: "Gagal masuk", description: pesanError(e), color: "error" });
+		}
+		finally {
+			loading.value = false;
+		}
+	}
+
 	async function submit() {
+		if (!inTauri)
+			return submitBrowser();
 		if (!form.username || !form.password) {
 			toast.add({ title: "Username dan password wajib diisi", color: "warning" });
 			return;
@@ -114,15 +144,19 @@
 					NILAPOR
 				</h1>
 				<p class="text-sm text-muted">
-					Masuk untuk mengelola nilai dan rapor
+					{{ inTauri ? "Masuk untuk mengelola nilai dan rapor" : "Masuk guru untuk mengisi nilai" }}
+				</p>
+				<p v-if="!inTauri && sekolahBrowser" class="text-sm font-medium">
+					{{ sekolahBrowser }}
 				</p>
 			</div>
 
 			<UAlert
 				v-if="!inTauri"
-				color="warning"
+				color="info"
 				variant="subtle"
-				description="Aplikasi harus dibuka lewat jendela desktop (bun run desktop:dev), bukan browser."
+				icon="lucide:globe"
+				description="Isian nilai langsung tersimpan ke laptop admin. Biarkan laptop admin menyala dan Sesi Online terbuka selama mengisi."
 			/>
 
 			<UFormField label="Username">
@@ -150,15 +184,24 @@
 					</template>
 				</UInput>
 			</UFormField>
+			<UFormField v-if="!inTauri" label="PIN Sesi" help="6 angka dari admin (tertera di halaman Sesi Online).">
+				<UInput
+					v-model="pin"
+					icon="lucide:key-round"
+					inputmode="numeric"
+					autocomplete="off"
+					placeholder="123456"
+					class="w-full" />
+			</UFormField>
 			<!-- Satu sekolah = tidak perlu dipilih (hampir selalu begitu di aplikasi desktop). -->
-			<UFormField v-if="sekolahList.length !== 1" label="Sekolah">
+			<UFormField v-if="inTauri && sekolahList.length !== 1" label="Sekolah">
 				<USelect
 					v-model="form.sekolahId"
 					:items="sekolahList"
 					placeholder="Belum ada sekolah"
 					class="w-full" />
 			</UFormField>
-			<UFormField label="Semester">
+			<UFormField v-if="inTauri" label="Semester">
 				<USelect
 					v-model="form.semesterId"
 					:items="semesterList"
@@ -177,7 +220,7 @@
 				Masuk
 			</UButton>
 
-			<div class="flex items-center justify-between">
+			<div v-if="inTauri" class="flex items-center justify-between">
 				<UButton
 					variant="link"
 					color="neutral"

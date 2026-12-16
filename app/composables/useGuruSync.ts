@@ -1,5 +1,5 @@
 import type { SqlStatement } from "./useDb";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, setWebToken, tanpaSimpanOtomatis, webApi } from "../utils/jembatan";
 
 // Sisi laptop guru: TARIK data dari laptop admin, isi nilai offline, lalu KIRIM nilai per kelas.
 // Pasangannya di Rust: src-tauri/src/sesi.rs (api_tarik, api_kirim).
@@ -13,7 +13,7 @@ export interface KelasSiap {
 }
 
 export type JalurSinkron = "langsung" | "drive";
-interface HasilTarik { guru: { nama: string, username: string, ptkId: string }, paket: Record<string, any[]> & { semesterId: string } }
+export interface HasilTarik { guru: { nama: string, username: string, ptkId: string }, paket: Record<string, any[]> & { semesterId: string } }
 
 // Kolom yang boleh ditulis dari paket admin (dicocokkan supaya isi paket tidak bisa menyelipkan SQL).
 const KOLOM: Record<string, { cols: string[], key: string, update?: string[] }> = {
@@ -213,16 +213,8 @@ export function useGuruSync() {
 		return [...map.values()].map(k => ({ ...k, siap: k.siap && !k.terkirim }));
 	}
 
-	async function kirim(input: { pin: string, password: string, rombelId: string, ptkId: string, semesterId: string }) {
-		const base = await serverUrl();
-		const username = (await db.getSetting("guru_username")) ?? "";
-		const prs = await db.query<{ id: number }>(
-			"SELECT id FROM pembelajaran_rapor WHERE ptk_id = ? AND semester_id = ? AND rombongan_belajar_id = ? AND terkunci = 0",
-			[input.ptkId, input.semesterId, input.rombelId]
-		);
-		const ids = prs.map(p => p.id);
-		if (!ids.length)
-			throw new Error("Semua mapel kelas ini sudah terkirim.");
+	// Isi kiriman nilai untuk pembelajaran `ids` (nilai + TP yang dipakai/dibuat guru).
+	async function isiNilai(ids: number[], semesterId: string) {
 		const ph = ids.map(() => "?").join(",");
 
 		const nilai = await db.query<{ pembelajaran_rapor_id: number, peserta_didik_id: string, nilai: number | null, tp_optimal: string, tp_perlu: string }>(
@@ -244,12 +236,27 @@ export function useGuruSync() {
 		// TP admin yang disunting guru (sumber lokal 'admin-ubah') ikut mengubah teks di admin.
 		const tp = tpRows.map(t => ({ ...t, diubah: !!t.diubah }));
 
-		const isi = {
-			semester_id: input.semesterId,
+		return {
+			semester_id: semesterId,
 			pembelajaran_ids: ids,
 			tp,
 			nilai: nilai.map(n => ({ ...n, tp_optimal: JSON.parse(n.tp_optimal), tp_perlu: JSON.parse(n.tp_perlu) }))
 		};
+	}
+
+	async function kirim(input: { pin: string, password: string, rombelId: string, ptkId: string, semesterId: string }) {
+		const base = await serverUrl();
+		const username = (await db.getSetting("guru_username")) ?? "";
+		const prs = await db.query<{ id: number }>(
+			"SELECT id FROM pembelajaran_rapor WHERE ptk_id = ? AND semester_id = ? AND rombongan_belajar_id = ? AND terkunci = 0",
+			[input.ptkId, input.semesterId, input.rombelId]
+		);
+		const ids = prs.map(p => p.id);
+		if (!ids.length)
+			throw new Error("Semua mapel kelas ini sudah terkirim.");
+		const ph = ids.map(() => "?").join(",");
+		const isi = await isiNilai(ids, input.semesterId);
+		const { tp, nilai } = isi;
 		if (await jalur() === "drive") {
 			// Belum dikunci: kunci datang dari admin setelah kiriman diproses (tarik ulang).
 			const f = await buatKiriman("kirim", isi, input.password);
@@ -270,9 +277,8 @@ export function useGuruSync() {
 	}
 
 	// Isian wali kelas satu kelas (kehadiran, catatan, kenaikan). Boleh dikirim ulang kapan saja.
-	async function kirimWalas(input: { pin: string, password: string, rombelId: string, semesterId: string }) {
-		const base = await serverUrl();
-		const username = (await db.getSetting("guru_username")) ?? "";
+	async function isiWalas(semesterId: string, rombelId: string) {
+		const input = { semesterId, rombelId };
 		const siswa = await db.query(
 			`SELECT peserta_didik_id, sakit, izin, alpa, catatan, naik, kokurikuler FROM rapor_siswa
 			WHERE semester_id = ? AND rombongan_belajar_id = ?`,
@@ -289,9 +295,16 @@ export function useGuruSync() {
 			WHERE semester_id = ? AND peserta_didik_id IN (SELECT peserta_didik_id FROM anggota_rombel WHERE rombongan_belajar_id = ?)`,
 			[input.semesterId, input.rombelId]
 		);
+		return { semester_id: semesterId, rombongan_belajar_id: rombelId, siswa, kokurikuler, ekskul };
+	}
+
+	async function kirimWalas(input: { pin: string, password: string, rombelId: string, semesterId: string }) {
+		const base = await serverUrl();
+		const username = (await db.getSetting("guru_username")) ?? "";
+		const isi = await isiWalas(input.semesterId, input.rombelId);
+		const { siswa, kokurikuler, ekskul } = isi;
 		if (!siswa.length && !kokurikuler.length && !ekskul.length)
 			throw new Error("Belum ada isian wali kelas untuk kelas ini.");
-		const isi = { semester_id: input.semesterId, rombongan_belajar_id: input.rombelId, siswa, kokurikuler, ekskul };
 		if (await jalur() === "drive") {
 			const f = await buatKiriman("kirim-walas", isi, input.password);
 			const r = await db.first<{ nama: string }>("SELECT nama FROM rombel WHERE rombongan_belajar_id = ?", [input.rombelId]);
@@ -333,5 +346,51 @@ export function useGuruSync() {
 		return { ...res, file: undefined, folder: undefined, terunggah: false, galatUnggah: "" };
 	}
 
-	return { serverUrl, jalur, tarik, tarikDrive, kesiapan, kirim, kirimWalas, kirimEkskul };
+	// ===== Browser (Sesi Online) =====
+
+	// Masuk lewat browser: server memeriksa PIN + akun, menyiapkan ruang kerja, dan mengirim data
+	// guru dari admin. Data itu dimuat ke ruang kerja tanpa dikirim balik.
+	async function masukBrowser(input: { pin: string, username: string, password: string }) {
+		const res = await webApi<HasilTarik & { token: string, user: Record<string, any> }>(
+			"/api/web/masuk",
+			{ pin: input.pin.trim(), username: input.username.trim(), password: input.password }
+		);
+		setWebToken(res.token);
+		await tanpaSimpanOtomatis(() => terapkanPaket(res, input.password));
+		return res;
+	}
+
+	// Simpan langsung semua isian guru ke admin: nilai (belum dikunci), isian wali kelas, nilai ekskul.
+	// Dipanggil otomatis beberapa detik setelah ada perubahan di browser.
+	async function simpanLangsung(ptkId: string, semesterId: string) {
+		const prs = await db.query<{ id: number }>(
+			"SELECT id FROM pembelajaran_rapor WHERE ptk_id = ? AND semester_id = ? AND terkunci = 0",
+			[ptkId, semesterId]
+		);
+		if (prs.length)
+			await webApi("/api/web/simpan-nilai", await isiNilai(prs.map(p => p.id), semesterId));
+		const wali = await db.query<{ rombongan_belajar_id: string }>(
+			"SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ? AND semester_id = ? AND jenis_rombel = '1'",
+			[ptkId, semesterId]
+		);
+		for (const w of wali) {
+			const isi = await isiWalas(semesterId, w.rombongan_belajar_id);
+			if (isi.siswa.length || isi.kokurikuler.length || isi.ekskul.length)
+				await webApi("/api/web/kirim-walas", isi);
+		}
+		const ekskul = await db.query<{ rombongan_belajar_id: string }>(
+			"SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ? AND semester_id = ? AND jenis_rombel = '51'",
+			[ptkId, semesterId]
+		);
+		for (const e of ekskul) {
+			const siswa = await db.query(
+				"SELECT peserta_didik_id, predikat, keterangan FROM nilai_ekskul WHERE semester_id = ? AND rombongan_belajar_id = ?",
+				[semesterId, e.rombongan_belajar_id]
+			);
+			if (siswa.length)
+				await webApi("/api/web/kirim-ekskul", { semester_id: semesterId, rombongan_belajar_id: e.rombongan_belajar_id, siswa });
+		}
+	}
+
+	return { serverUrl, jalur, tarik, tarikDrive, kesiapan, kirim, kirimWalas, kirimEkskul, masukBrowser, simpanLangsung };
 }

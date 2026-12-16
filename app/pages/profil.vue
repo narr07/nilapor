@@ -1,5 +1,8 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { diBrowser, invoke } from "~/utils/jembatan";
+
+	// Lewat browser, akun guru tersimpan di laptop admin: email dan password diubah admin.
+	const lewatBrowser = diBrowser();
 
 	const { user, session, headerSemester, waliRombel } = useAuth();
 	const swal = useSwal();
@@ -74,7 +77,15 @@
 				</div>
 			</PanelCard>
 	
-			<PanelCard title="Email" description="Dipakai untuk reset sendiri lewat &quot;Lupa password?&quot; di halaman masuk.">
+			<UAlert
+				v-if="lewatBrowser"
+				color="info"
+				variant="subtle"
+				icon="lucide:info"
+				title="Email dan password diatur admin"
+				description="Anda membuka NILAPOR lewat browser. Untuk mengganti email atau password, minta admin mengubahnya di menu Pengguna." />
+
+			<PanelCard v-if="!lewatBrowser" title="Email" description="Dipakai untuk reset sendiri lewat &quot;Lupa password?&quot; di halaman masuk.">
 				<form class="flex gap-2" @submit.prevent="ubahEmail">
 					<UInput
 						v-model="email"
@@ -89,7 +100,7 @@
 				</form>
 			</PanelCard>
 
-			<PanelCard title="Ubah Password">
+			<PanelCard v-if="!lewatBrowser" title="Ubah Password">
 				<form class="flex flex-col gap-3" @submit.prevent="ubahPassword">
 					<UFormField label="Password Lama">
 						<UInput v-model="pass.old" type="password" />

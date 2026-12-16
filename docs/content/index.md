@@ -77,7 +77,7 @@ Dibuat untuk pekerjaan rapor di SD
   Guru mengisi dari rumah
 
   #description
-  Admin membuka Sesi Online sementara. Guru menarik data kelasnya, mengisi nilai di laptop sendiri, lalu mengirimnya kembali dengan link dan PIN.
+  Admin membuka Sesi Online sementara. Guru membuka link di browser, masuk dengan PIN, dan isian nilainya langsung tersimpan ke laptop admin. Bisa juga lewat aplikasi di laptop guru.
   :::
 
   :::u-page-feature

@@ -70,7 +70,8 @@ export function guruMenu(isWali: boolean, guruMode = false): MenuItem[] {
 	const items: MenuItem[] = [
 		item("Dashboard", "lucide:layout-dashboard", "/"),
 		// Laptop guru: tarik data & kirim nilai ke laptop admin.
-		...(guruMode ? [item("Sinkron ke Admin", "lucide:arrow-left-right", "/sinkron")] : []),
+		// Lewat browser isian langsung tersimpan ke admin, jadi menu sinkron tidak perlu.
+		...(guruMode && !diBrowser() ? [item("Sinkron ke Admin", "lucide:arrow-left-right", "/sinkron")] : []),
 		{
 			label: "Penilaian",
 			icon: "lucide:square-pen",

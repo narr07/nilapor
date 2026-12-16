@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../utils/jembatan";
 
 export type UserLevel = "admin" | "guru" | "siswa";
 
@@ -93,6 +93,21 @@ export function useAuth() {
 		return u;
 	}
 
+	// Masuk lewat browser (link Sesi Online): PIN sesi + akun guru, dicek oleh laptop admin.
+	async function masukBrowser(input: { pin: string, username: string, password: string }) {
+		const res = await useGuruSync().masukBrowser(input);
+		const sekolah = (res.paket.sekolah ?? [])[0] as { sekolah_id?: string, nama?: string } | undefined;
+		session.value = {
+			user: res.user as SessionUser,
+			sekolahId: sekolah?.sekolah_id ?? null,
+			sekolahNama: sekolah?.nama ?? null,
+			semesterId: res.paket.semesterId
+		};
+		persist();
+		await loadWali();
+		return session.value.user;
+	}
+
 	async function logout() {
 		const id = session.value?.user.id;
 		if (id)
@@ -105,5 +120,5 @@ export function useAuth() {
 
 	const headerSemester = computed(() => semesterLabel(session.value?.semesterId));
 
-	return { session, user, isWali, waliRombel, login, logout, loadWali, updateSession, headerSemester };
+	return { session, user, isWali, waliRombel, login, masukBrowser, logout, loadWali, updateSession, headerSemester };
 }

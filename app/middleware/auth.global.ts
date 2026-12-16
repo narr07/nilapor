@@ -21,6 +21,9 @@ const ADMIN_ONLY = [
 const di = (path: string, awal: string) => path === awal || path.startsWith(`${awal}/`);
 
 export default defineNuxtRouteMiddleware(async (to) => {
+	// Lewat browser tidak ada tarik/kirim manual: data dimuat saat masuk dan tersimpan otomatis.
+	if (diBrowser() && to.path === "/sinkron")
+		return navigateTo("/");
 	if (PUBLIC.has(to.path))
 		return;
 

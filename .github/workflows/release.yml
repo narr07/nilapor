@@ -90,6 +90,7 @@ jobs:
 
             - **Windows (64-bit)**: unduh `NILAPOR___VERSION___x64-setup.exe`, lalu jalankan.
             - **HP Android guru (64-bit, Android 7+)**: unduh `NILAPOR-Guru___VERSION___android.apk`, lalu pasang. Panduan: https://nilapor.permadi.dev/panduan-guru/isi-dari-hp
+            - **Guru lewat browser**: tidak perlu memasang apa pun. Buka link Sesi Online dari admin di browser laptop atau HP. Panduan: https://nilapor.permadi.dev/panduan-guru/lewat-browser
             - NILAPOR yang sudah terpasang di Windows akan menawarkan versi ini sendiri saat dibuka dan tersambung ke internet.
 
             Panduan pemasangan dan pemakaian: https://nilapor.permadi.dev/

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { AnggotaEkskul, EkskulIsian } from "~/utils/isianExcel";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Padanan e-Rapor: Input Nilai Ekstrakurikuler (khusus pembina). Satu tabel per ekskul,
 	// predikat sekali klik, keterangan otomatis dari predikat (boleh ditulis sendiri), tersimpan otomatis.

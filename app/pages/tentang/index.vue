@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	const appConfig = useAppConfig();
 	const toast = useToast();

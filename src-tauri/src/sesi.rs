@@ -1,9 +1,12 @@
-// Sesi Online: laptop admin membuka server kecil supaya laptop guru bisa TARIK data dan KIRIM
-// nilai (bukan online terus seperti e-Rapor). Server hanya punya dua jalur itu — database tidak
-// pernah dibuka langsung ke luar. Akses dari luar sekolah lewat Cloudflare Quick Tunnel (tanpa
-// akun): cloudflared diunduh sekali ke folder data aplikasi, link trycloudflare.com berganti tiap sesi.
-use crate::db;
-use axum::{extract::State, http::StatusCode, routing::{get, post}, Json, Router};
+// Sesi Online: laptop admin membuka server kecil supaya guru bisa mengisi nilai. Dua cara:
+// 1. Browser (utama): link dibuka di HP/laptop guru, tampilan NILAPOR disajikan dari aplikasi ini,
+//    dan isian guru langsung tersimpan ke data admin (lihat web.rs).
+// 2. Aplikasi NILAPOR guru: TARIK data lalu KIRIM nilai per kelas.
+// Database admin tidak pernah dibuka langsung ke luar: semua tulisan lewat jalur yang memeriksa
+// kepemilikan kelas. Akses dari luar sekolah lewat Cloudflare Quick Tunnel (tanpa akun): cloudflared
+// diunduh sekali ke folder data aplikasi, link trycloudflare.com berganti tiap sesi.
+use crate::{db, web};
+use axum::{extract::{DefaultBodyLimit, State}, http::StatusCode, routing::{get, post}, Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -88,9 +91,21 @@ fn info(s: Option<&Sesi>) -> SesiInfo {
 	}
 }
 
-fn catat(app: &AppHandle, nama: &str, aksi: &str, ok: bool, detail: impl Into<String>) {
+pub(crate) fn catat(app: &AppHandle, nama: &str, aksi: &str, ok: bool, detail: impl Into<String>) {
 	if let Some(s) = app.state::<SesiState>().0.lock().unwrap().as_mut() {
 		s.log.push(LogItem { waktu: now(), nama: nama.into(), aksi: aksi.into(), ok, detail: detail.into() });
+	}
+}
+
+// Simpan otomatis dari browser terjadi berkali-kali: catatan terakhir guru yang sama untuk aksi yang
+// sama diperbarui saja, supaya log admin tidak penuh.
+pub(crate) fn catat_ringkas(app: &AppHandle, nama: &str, aksi: &str, ok: bool, detail: impl Into<String>) {
+	if let Some(s) = app.state::<SesiState>().0.lock().unwrap().as_mut() {
+		let item = LogItem { waktu: now(), nama: nama.into(), aksi: aksi.into(), ok, detail: detail.into() };
+		match s.log.last_mut() {
+			Some(last) if last.nama == item.nama && last.aksi == item.aksi && last.ok == item.ok => *last = item,
+			_ => s.log.push(item),
+		}
 	}
 }
 
@@ -117,14 +132,17 @@ pub async fn sesi_buka(app: AppHandle, online: bool) -> Result<SesiInfo, String>
 	let (listener, port) = bound.ok_or("Tidak ada port kosong untuk server sinkron")?;
 
 	let (tx, rx) = oneshot::channel::<()>();
-	let router = Router::new()
-		.route("/", get(halaman_depan))
-		.route("/api/info", get(api_info))
-		.route("/api/tarik", post(api_tarik))
-		.route("/api/kirim", post(api_kirim))
-		.route("/api/kirim-walas", post(api_kirim_walas))
-		.route("/api/kirim-ekskul", post(api_kirim_ekskul))
-		.with_state(app.clone());
+	let router = web::rute(
+		Router::new()
+			.route("/api/info", get(api_info))
+			.route("/api/tarik", post(api_tarik))
+			.route("/api/kirim", post(api_kirim))
+			.route("/api/kirim-walas", post(api_kirim_walas))
+			.route("/api/kirim-ekskul", post(api_kirim_ekskul)),
+	)
+	// Batch dari browser (data awal satu guru) bisa lebih dari batas bawaan axum 2 MB.
+	.layer(DefaultBodyLimit::max(32 * 1024 * 1024))
+	.with_state(app.clone());
 	tauri::async_runtime::spawn(async move {
 		let _ = axum::serve(listener, router).with_graceful_shutdown(async { let _ = rx.await; }).await;
 	});
@@ -165,6 +183,8 @@ pub fn sesi_tutup(app: AppHandle) {
 }
 
 pub fn tutup(app: &AppHandle) {
+	// Sesi ditutup = semua guru yang masuk lewat browser ikut keluar.
+	web::tutup_semua(app);
 	if let Some(mut s) = app.state::<SesiState>().0.lock().unwrap().take() {
 		if let Some(tx) = s.shutdown.take() {
 			let _ = tx.send(());
@@ -312,17 +332,21 @@ async fn start_tunnel(app: &AppHandle, port: u16) -> Result<(tokio::process::Chi
 
 // ===== API untuk laptop guru =====
 
-type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
+pub(crate) type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
-fn fail(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
+pub(crate) fn fail(code: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<Value>) {
 	(code, Json(json!({ "error": msg.into() })))
 }
 
-#[derive(Deserialize)]
-struct Auth {
-	pin: String,
-	username: String,
-	password: String,
+// Kiriman dari browser tidak membawa PIN/password (diganti token masuk), jadi kolomnya boleh kosong.
+#[derive(Deserialize, Default)]
+pub(crate) struct Auth {
+	#[serde(default)]
+	pub(crate) pin: String,
+	#[serde(default)]
+	pub(crate) username: String,
+	#[serde(default)]
+	pub(crate) password: String,
 }
 
 pub(crate) struct Guru {
@@ -331,7 +355,7 @@ pub(crate) struct Guru {
 }
 
 // Cek PIN sesi + akun guru. Terlalu banyak gagal = sesi ditutup otomatis.
-async fn auth(app: &AppHandle, a: &Auth) -> Result<Guru, (StatusCode, Json<Value>)> {
+pub(crate) async fn auth(app: &AppHandle, a: &Auth) -> Result<Guru, (StatusCode, Json<Value>)> {
 	let pin_ok = {
 		let state = app.state::<SesiState>();
 		let guard = state.0.lock().unwrap();
@@ -385,25 +409,6 @@ pub(crate) fn semester_aktif(conn: &rusqlite::Connection) -> Option<String> {
 		|r| r.get(0),
 	)
 	.ok()
-}
-
-// Yang membuka link di browser/HP diberi penjelasan, bukan halaman error kosong.
-async fn halaman_depan(State(app): State<AppHandle>) -> axum::response::Html<String> {
-	let sekolah: String = {
-		let state = app.state::<db::Db>();
-		let conn = state.lock().unwrap();
-		conn.query_row("SELECT nama FROM sekolah LIMIT 1", [], |r| r.get(0)).unwrap_or_default()
-	};
-	let sekolah = sekolah.replace('<', "&lt;");
-	axum::response::Html(format!(
-		r#"<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Server e-Rapor</title><style>body{{font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;line-height:1.6;color:#222}}
-.ok{{color:#16a34a;font-weight:600}}code{{background:#f3f4f6;padding:2px 6px;border-radius:4px}}</style></head><body>
-<h2>Server e-Rapor {sekolah}</h2><p class="ok">● Sesi sinkron sedang aktif</p>
-<p>Link ini dipakai oleh <b>aplikasi e-Rapor di laptop guru</b>:</p>
-<ol><li>Buka aplikasi e-Rapor di laptop guru</li><li>Pilih <b>Sinkron ke Admin</b> (atau "Laptop guru? Tarik data" di halaman masuk)</li><li>Tempel link ini dan masukkan PIN dari admin</li></ol>
-<p style="color:#666">Pengisian nilai langsung lewat browser/HP belum tersedia.</p></body></html>"#
-	))
 }
 
 async fn api_info(State(app): State<AppHandle>) -> Json<Value> {
@@ -531,7 +536,18 @@ async fn api_kirim(State(app): State<AppHandle>, Json(req): Json<KirimReq>) -> A
 	}
 }
 
+// Kirim dari aplikasi guru / tombol Kirim: harus lengkap, lalu pembelajaran dikunci.
 pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimReq) -> Result<Value, String> {
+	simpan_nilai(conn, guru, req, true)
+}
+
+// Simpan langsung dari browser: boleh belum lengkap dan tidak mengunci, supaya guru bisa terus
+// mengisi. Nilai siswa yang dihapus guru ikut dihapus di admin (data admin = isian terakhir guru).
+pub(crate) fn simpan_nilai_langsung(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimReq) -> Result<Value, String> {
+	simpan_nilai(conn, guru, req, false)
+}
+
+fn simpan_nilai(conn: &mut rusqlite::Connection, guru: &Guru, req: &KirimReq, kunci: bool) -> Result<Value, String> {
 	let tx = conn.transaction().map_err(|e| e.to_string())?;
 	let e = |e: rusqlite::Error| e.to_string();
 
@@ -614,7 +630,7 @@ pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: 
 			lengkap.entry(n.pembelajaran_rapor_id).or_default().insert(n.peserta_didik_id.as_str());
 		}
 	}
-	for (id, (rombel, label)) in &rombel_of {
+	for (id, (rombel, label)) in rombel_of.iter().filter(|_| kunci) {
 		let mut stmt = tx.prepare("SELECT peserta_didik_id FROM anggota_rombel WHERE rombongan_belajar_id = ?1").map_err(e)?;
 		let siswa: Vec<String> = stmt.query_map([rombel], |r| r.get(0)).map_err(e)?.filter_map(Result::ok).collect();
 		let ada = lengkap.get(id);
@@ -625,6 +641,16 @@ pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: 
 	}
 
 	// 4. Simpan nilai, lalu kunci pembelajaran.
+	if !kunci {
+		for id in &ids {
+			let dikirim: Vec<&str> = req.nilai.iter().filter(|n| n.pembelajaran_rapor_id == *id).map(|n| n.peserta_didik_id.as_str()).collect();
+			tx.execute(
+				"DELETE FROM nilai_rapor WHERE pembelajaran_rapor_id = ?1 AND peserta_didik_id NOT IN (SELECT value FROM json_each(?2))",
+				rusqlite::params![id, json!(dikirim).to_string()],
+			)
+			.map_err(e)?;
+		}
+	}
 	for n in &req.nilai {
 		let opt: Vec<i64> = n.tp_optimal.iter().map(|u| id_of(u)).collect::<Result<_, _>>()?;
 		let perlu: Vec<i64> = n.tp_perlu.iter().map(|u| id_of(u)).collect::<Result<_, _>>()?;
@@ -637,7 +663,7 @@ pub(crate) fn simpan_kiriman(conn: &mut rusqlite::Connection, guru: &Guru, req: 
 		)
 		.map_err(e)?;
 	}
-	for id in &ids {
+	for id in ids.iter().filter(|_| kunci) {
 		tx.execute("UPDATE pembelajaran_rapor SET terkunci = 1, dikirim_at = datetime('now','localtime') WHERE id = ?1", [id])
 			.map_err(e)?;
 	}
@@ -887,6 +913,53 @@ mod tests {
 			)
 			.unwrap();
 		Guru { nama, ptk_id }
+	}
+
+	// Simpan langsung dari browser: sebagian boleh, tidak mengunci, nilai yang dihapus guru ikut hilang,
+	// dan kelas milik guru lain tetap ditolak.
+	#[test]
+	fn d_simpan_langsung_browser() {
+		let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+		db::siapkan(&conn).unwrap();
+		conn.execute_batch(
+			"INSERT INTO mapel_rapor (kode, nama, singkat) VALUES ('MTK', 'Matematika', 'MTK'), ('BIN', 'Bahasa Indonesia', 'BIN');
+			INSERT INTO rombel (rombongan_belajar_id, semester_id, nama, tingkat, jenis_rombel, ptk_id) VALUES ('R4', '20261', 'Kelas 4', '4', '1', 'G1');
+			INSERT INTO anggota_rombel VALUES ('A1', 'R4', 'S1', '20261', '1'), ('A2', 'R4', 'S2', '20261', '1');
+			INSERT INTO pembelajaran_rapor (id, semester_id, rombongan_belajar_id, kode_mapel, ptk_id) VALUES (1, '20261', 'R4', 'MTK', 'G1'), (2, '20261', 'R4', 'BIN', 'G2');
+			INSERT INTO tujuan_pembelajaran (uid, kode_mapel, tingkat, semester, deskripsi, sumber) VALUES ('tp1', 'MTK', 4, 1, 'menjumlahkan', 'admin');",
+		)
+		.unwrap();
+		let guru = Guru { nama: "Guru".into(), ptk_id: "G1".into() };
+		let req = |nilai: Value, ids: Value| -> KirimReq {
+			serde_json::from_value(json!({ "semester_id": "20261", "pembelajaran_ids": ids, "tp": [], "nilai": nilai })).unwrap()
+		};
+		// Baru satu siswa, belum ada TP: tetap tersimpan, tidak terkunci.
+		let r = req(json!([{ "pembelajaran_rapor_id": 1, "peserta_didik_id": "S1", "nilai": 80, "tp_optimal": ["tp1"], "tp_perlu": [] }]), json!([1]));
+		simpan_nilai_langsung(&mut conn, &guru, &r).unwrap();
+		let (nilai, kunci): (i64, i64) = conn
+			.query_row("SELECT n.nilai, pr.terkunci FROM nilai_rapor n JOIN pembelajaran_rapor pr ON pr.id = n.pembelajaran_rapor_id WHERE n.peserta_didik_id = 'S1'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+			.unwrap();
+		assert_eq!((nilai, kunci), (80, 0));
+		// Kirim lengkap (aplikasi) tetap menolak yang belum lengkap.
+		assert!(simpan_kiriman(&mut conn, &guru, &r).unwrap_err().contains("belum lengkap"));
+		// Guru menghapus nilai S1 dan mengisi S2: S1 ikut hilang di admin.
+		let r = req(json!([{ "pembelajaran_rapor_id": 1, "peserta_didik_id": "S2", "nilai": 75, "tp_optimal": [], "tp_perlu": [] }]), json!([1]));
+		simpan_nilai_langsung(&mut conn, &guru, &r).unwrap();
+		let ada: Vec<String> = conn
+			.prepare("SELECT peserta_didik_id FROM nilai_rapor WHERE pembelajaran_rapor_id = 1")
+			.unwrap()
+			.query_map([], |r| r.get(0))
+			.unwrap()
+			.map(Result::unwrap)
+			.collect();
+		assert_eq!(ada, vec!["S2".to_string()]);
+		// Kelas mapel milik guru lain ditolak.
+		let r = req(json!([{ "pembelajaran_rapor_id": 2, "peserta_didik_id": "S1", "nilai": 90, "tp_optimal": [], "tp_perlu": [] }]), json!([2]));
+		assert!(simpan_nilai_langsung(&mut conn, &guru, &r).unwrap_err().contains("bukan pembelajaran Anda"));
+		// Yang sudah terkunci admin tidak bisa diubah dari browser.
+		conn.execute("UPDATE pembelajaran_rapor SET terkunci = 1 WHERE id = 1", []).unwrap();
+		let r = req(json!([]), json!([1]));
+		assert!(simpan_nilai_langsung(&mut conn, &guru, &r).unwrap_err().contains("terkunci"));
 	}
 
 	// Uji jalur online sungguhan (butuh internet): CF_EXE = path cloudflared.exe.

@@ -33,6 +33,7 @@
 	}, { immediate: true });
 
 	const open = ref(false);
+	const lewatBrowser = diBrowser();
 
 	onMounted(() => {
 		void Promise.all([refreshAppData(), loadMode()]);
@@ -73,7 +74,10 @@
 			</template>
 
 			<template #footer="{ collapsed }">
-				<UserMenu :collapsed="collapsed" />
+				<div class="flex w-full flex-col gap-2">
+					<StatusSimpanBrowser v-if="lewatBrowser" :collapsed="collapsed" />
+					<UserMenu :collapsed="collapsed" />
+				</div>
 			</template>
 		</UDashboardSidebar>
 

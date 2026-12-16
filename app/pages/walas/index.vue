@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { KelasIsian } from "~/utils/isianExcel";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Gabungan Input Kelengkapan e-Rapor (Kehadiran, Catatan Wali Kelas, Kenaikan Kelas) jadi satu tabel
 	// per kelas, tersimpan otomatis. Wali kelas: kelas yang ia walikan. Admin: semua kelas.

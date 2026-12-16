@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Padanan e-Rapor: Backup & Restore. Restore aman: file diperiksa dulu dan kondisi sekarang
 	// otomatis dibackup ("sebelum-restore-…"), jadi restore yang keliru bisa dibatalkan.

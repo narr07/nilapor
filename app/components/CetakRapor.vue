@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { PelengkapKelas, RaporKelas } from "~/composables/useRapor";
-	import { invoke } from "@tauri-apps/api/core";
+	import { invoke } from "~/utils/jembatan";
 
 	// Cetak rapor satu kelas (padanan Cetak Nilai → Nilai Rapor). Hasilnya lewat dialog cetak
 	// Windows: langsung ke printer, atau "Microsoft Print to PDF" / "Simpan sebagai PDF".
