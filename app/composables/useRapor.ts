@@ -251,7 +251,7 @@ export function useRapor() {
 		};
 	}
 
-	return { muat, muatPelengkap };
+	return { muat, muatPelengkap, penanda };
 }
 
 export interface PelengkapSiswa {

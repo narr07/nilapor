@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 (21 Desember 2026)
+
+### Taraf Serap
+
+- Menu baru Rapor → Taraf Serap untuk admin: Laporan Pencapaian Target Kurikulum dan Daya Serap per kelas.
+- Rata-rata tiap mapel terisi otomatis dari nilai rapor. Admin boleh mengisi angka manual (mis. dari UAS/UKK); dikosongkan, angka kembali ke otomatis.
+- Target kurikulum tiap mapel 100%, jadi daya serap sama dengan rata-rata nilai.
+- Tab Rekap menampilkan semua kelas sekaligus. Unduh Excel berisi satu sheet per kelas lengkap dengan tanda tangan kepala sekolah dan guru kelas, ditambah sheet REKAP (target dan rata-rata per kelas) dengan tempat tanda tangan pengawas.
+
+### Leger lebih rapi
+
+- Leger Excel kini berjudul, mencantumkan sekolah, kelas, wali kelas, dan semester, dengan kolom No, Nama, nilai tiap mapel, Jumlah, Rata-rata, dan Peringkat.
+- Tabel bergaris dengan judul kolom berwarna, baris rata-rata kelas di bawah, dan tanda tangan kepala sekolah serta wali kelas.
+- Jumlah, rata-rata, dan peringkat ditulis sebagai rumus, jadi tetap benar kalau nilai diubah di Excel.
+
+### Perbaikan
+
+- Cetak rapor nilai tidak lagi menghasilkan halaman putih kosong. Dialog cetak baru dibuka setelah semua lembar selesai disusun.
+- Nilai yang diimpor admin (mis. PAI dan PJOK dari file guru mapel) kini sampai ke guru saat guru menarik data lagi atau memuat ulang di browser. Baris yang di tempat guru masih kosong diisi dari admin. Nilai yang sudah diketik guru tetap tidak ditimpa.
+
 ## 0.4.0 (16 Desember 2026)
 
 ### Guru mengisi lewat browser

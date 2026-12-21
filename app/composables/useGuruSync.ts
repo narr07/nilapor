@@ -155,10 +155,14 @@ export function useGuruSync() {
 		const terkunci = new Set((paket.pembelajaran_rapor ?? []).filter(p => p.terkunci).map(p => p.id));
 		const toIds = (json: string) => (JSON.parse(json || "[]") as string[]).map(u => idOf.get(u)).filter(Boolean);
 		await db.batch((paket.nilai_rapor ?? []).map(n => ({
-			// Sudah terkunci di admin → nilai admin yang berlaku. Belum → pekerjaan lokal guru tidak ditimpa.
-			sql: `INSERT ${terkunci.has(n.pembelajaran_rapor_id) ? "OR REPLACE" : "OR IGNORE"} INTO nilai_rapor
-				(pembelajaran_rapor_id, peserta_didik_id, nilai, tp_optimal, tp_perlu) VALUES (?, ?, ?, ?, ?)`,
-			params: [n.pembelajaran_rapor_id, n.peserta_didik_id, n.nilai, JSON.stringify(toIds(n.tp_optimal)), JSON.stringify(toIds(n.tp_perlu))]
+			// Sudah terkunci di admin → nilai admin yang berlaku. Belum → nilai yang sudah diketik guru tidak
+			// ditimpa, tapi baris yang nilainya masih kosong diisi dari admin (mis. admin mengimpor nilai
+			// dari file guru mapel setelah guru pernah menarik data).
+			sql: `INSERT INTO nilai_rapor (pembelajaran_rapor_id, peserta_didik_id, nilai, tp_optimal, tp_perlu) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (pembelajaran_rapor_id, peserta_didik_id) DO UPDATE SET
+					nilai = excluded.nilai, tp_optimal = excluded.tp_optimal, tp_perlu = excluded.tp_perlu
+				WHERE ? OR nilai_rapor.nilai IS NULL`,
+			params: [n.pembelajaran_rapor_id, n.peserta_didik_id, n.nilai, JSON.stringify(toIds(n.tp_optimal)), JSON.stringify(toIds(n.tp_perlu)), terkunci.has(n.pembelajaran_rapor_id) ? 1 : 0]
 		})));
 
 		// Isian wali kelas dari admin hanya mengisi yang belum ada; isian lokal guru tidak ditimpa.

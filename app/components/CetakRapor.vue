@@ -207,6 +207,9 @@
 	useEventListener(window, "afterprint", () => {
 		bolehRender.value = false;
 	});
+	// Rapor nilai menyusun halamannya sendiri setelah tampil (ukur dulu, baru dibagi per halaman).
+	// Dialog cetak baru dibuka setelah semua lembar selesai disusun; kalau tidak, hasil cetaknya kosong.
+	const tersusun = ref(new Set<string>());
 	const lembar = computed(() => !bolehRender.value ? [] : (cakupan.value === "semua"
 		? semuaKelasData.value.flatMap(k => k.data.siswa.map(s => ({ key: s.id, data: k.data, pelengkap: k.pelengkap, siswa: s })))
 		: data.value && pelengkap.value ? dicetak.value.map(s => ({ key: s.id, data: data.value!, pelengkap: pelengkap.value!, siswa: s })) : []));
@@ -317,8 +320,13 @@
 						return;
 				}
 			}
+			tersusun.value = new Set();
 			bolehRender.value = true;
 			await nextTick();
+			if (jenis.value === "nilai") {
+				await until(() => tersusun.value.size >= lembar.value.length).toBe(true, { timeout: 20000, throwOnTimeout: true });
+				await nextTick();
+			}
 			window.print();
 		}
 		catch (e) {
@@ -639,6 +647,7 @@
 					:tanggal="atur.tanggal"
 					:tanda-tangan="atur.tandaTangan"
 					:kertas="ukuranKertas"
+					@halaman="tersusun.add(l.key)"
 				/>
 				<RaporPelengkap
 					v-else-if="pelengkapDari(l.pelengkap, l.siswa.id)"

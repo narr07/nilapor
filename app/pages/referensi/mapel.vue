@@ -246,7 +246,8 @@
 				{ sql: "UPDATE mapel_rapor SET kode = ? WHERE kode = ?", params: [kode, lama] },
 				{ sql: "UPDATE pembelajaran_rapor SET kode_mapel = ? WHERE kode_mapel = ?", params: [kode, lama] },
 				{ sql: "UPDATE tujuan_pembelajaran SET kode_mapel = ? WHERE kode_mapel = ?", params: [kode, lama] },
-				{ sql: "UPDATE nilai_transkrip SET kode_mapel = ? WHERE kode_mapel = ?", params: [kode, lama] }
+				{ sql: "UPDATE nilai_transkrip SET kode_mapel = ? WHERE kode_mapel = ?", params: [kode, lama] },
+				{ sql: "UPDATE taraf_serap SET kode_mapel = ? WHERE kode_mapel = ?", params: [kode, lama] }
 			]);
 			// Entri template lain yang memakai kode tujuan (pasti tidak aktif & tidak dipakai) dibuang.
 			const baruTpl = tpl.value.filter(x => x === m || x.kode !== kode).map(x => (x === m ? { ...x, kode } : x));

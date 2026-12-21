@@ -407,6 +407,16 @@ fn migrate_walas(conn: &Connection) -> rusqlite::Result<()> {
 			updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
 			PRIMARY KEY (kegiatan_id, peserta_didik_id)
 		);
+		-- Taraf serap: rata-rata nilai rapor per mapel per kelas diisi manual oleh admin. Kosong = otomatis
+		-- dari nilai_rapor (dihitung saat ditampilkan, tidak disimpan).
+		CREATE TABLE IF NOT EXISTS taraf_serap (
+			semester_id TEXT NOT NULL,
+			rombongan_belajar_id TEXT NOT NULL,
+			kode_mapel TEXT NOT NULL,
+			nilai REAL,
+			keterangan TEXT,
+			PRIMARY KEY (semester_id, rombongan_belajar_id, kode_mapel)
+		);
 		",
 	)
 }

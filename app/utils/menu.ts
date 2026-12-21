@@ -59,6 +59,7 @@ export function adminMenu(hasData: boolean): MenuItem[] {
 			children: [
 				item("Kelengkapan Rapor", "lucide:clipboard-check", "/walas", "Input Kelengkapan → Kehadiran / Catatan / Kenaikan", "Kehadiran, catatan wali kelas, dan kenaikan semua kelas"),
 				item("Cetak Rapor", "lucide:printer", "/cetak", "Cetak Nilai → Leger / Pelengkap / Nilai Rapor", "Leger, pelengkap, dan rapor per kelas sekaligus"),
+				item("Taraf Serap", "lucide:gauge", "/taraf-serap", "(baru) Laporan Pencapaian Target Kurikulum dan Daya Serap", "Rata-rata nilai rapor per mapel tiap kelas, otomatis atau isi manual, unduh Excel"),
 				item("Transkrip Ijazah", "lucide:scroll-text", "/transkrip", "Transkrip Ijazah → Nomor Ijazah / Setting / Mapping / Input / Import / Cetak", "Nomor ijazah, nilai transkrip kelas 6, dan cetak dalam satu halaman"),
 				item("Kirim ke Dapodik", "lucide:upload", "/kirim-nilai", "Kirim Nilai Ke Dapodik", "Kirim matev dan nilai rapor dalam satu langkah")
 			]

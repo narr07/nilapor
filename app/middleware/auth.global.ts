@@ -15,6 +15,7 @@ const ADMIN_ONLY = [
 	"/kokurikuler",
 	"/cetak",
 	"/transkrip",
+	"/taraf-serap",
 	"/kartu-akun"
 ];
 
