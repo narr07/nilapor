@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.6 (belum dirilis)
+## 0.5.6 (21 Desember 2026)
 
 ### Simpan PDF
 
