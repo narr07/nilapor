@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.5 (21 Desember 2026)
+
+### Pelengkap Rapor di tempat wali kelas
+
+- Wali kelas yang mencetak Pelengkap Rapor dari browser (Sesi Online), aplikasi guru, atau Sinkron Drive kini mendapat data lengkap siswa kelasnya: nama dan pekerjaan orang tua, alamat, telepon, pendidikan sebelumnya, anak ke-, tanggal diterima, dan wali. Identitas sekolah (NSS, desa, kode pos, dan lainnya) juga ikut.
+- Data itu hanya dikirim untuk siswa di kelas yang ia walikan. Guru mapel tetap hanya menerima nama, NISN/NIS, dan data dasar. NIK tidak pernah dikirim.
+- Supaya data baru masuk, wali kelas cukup Tarik Ulang atau masuk lagi ke Sesi Online setelah admin memperbarui NILAPOR.
+
 ## 0.5.4 (21 Desember 2026)
 
 ### Data Dapodik diperbarui otomatis
