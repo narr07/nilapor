@@ -13,6 +13,7 @@
 
 - Leger kini bisa dicetak langsung dan dipratinjau di halaman Cetak Rapor (jenis cetak Leger), tidak hanya diunduh sebagai Excel.
 - Kertas mendatar, satu kelas per halaman, atau semua kelas sekaligus. Angkanya sama persis dengan Excel leger.
+- Leger (cetak dan Excel) kini juga memuat ketidakhadiran Sakit, Izin, Alpa dan predikat tiap ekstrakurikuler.
 
 ### Perbaikan
 

@@ -25,7 +25,15 @@ export function dataLeger(k: RaporKelas) {
 	});
 	const jumlah = nilai.map(v => v.reduce<number>((a, b) => a + (b ?? 0), 0));
 	const rataSiswa = nilai.map(rataDari);
+	// Ekskul = gabungan ekskul yang diikuti siswa kelas ini (urut nama); isinya predikat.
+	const ekskul = [...new Set(k.siswa.flatMap(s => s.ekskul.map(x => x.nama)))].sort((a, b) => a.localeCompare(b, "id"));
 	return {
+		ekskul,
+		predikat: k.siswa.map((s) => {
+			const of = new Map(s.ekskul.map(x => [x.nama, x.predikat]));
+			return ekskul.map(n => of.get(n) || null);
+		}),
+		hadir: k.siswa.map(s => [s.sakit, s.izin, s.alpa]),
 		mapel: kode.map(x => ({ kode: x, singkat: mapel.get(x)! })),
 		nilai,
 		jumlah,
@@ -38,11 +46,13 @@ export function dataLeger(k: RaporKelas) {
 }
 
 export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
-	const { mapel, nilai, jumlah, rataSiswa, rank } = dataLeger(k);
+	const { mapel, nilai, jumlah, rataSiswa, rank, ekskul, predikat, hadir } = dataLeger(k);
 	const kode = mapel.map(m => m.kode);
 	const n = kode.length;
 	const cJml = 2 + n;
 	const [cRata, cRank] = [cJml + 1, cJml + 2];
+	// Sesudah peringkat: ketidakhadiran (S, I, A) lalu predikat tiap ekskul.
+	const cAkhir = cRank + 3 + ekskul.length;
 
 	const R0 = 7; // baris judul tabel (0-based)
 	const r1 = R0 + 1;
@@ -58,7 +68,7 @@ export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
 		["Wali Kelas", null, `: ${k.wali?.nama ?? "-"}`],
 		["Semester", null, `: ${semester}`],
 		[],
-		["No", "Nama Siswa", ...mapel.map(m => m.singkat), "Jumlah", "Rata-rata", "Peringkat"]
+		["No", "Nama Siswa", ...mapel.map(m => m.singkat), "Jumlah", "Rata-rata", "Peringkat", "S", "I", "A", ...ekskul]
 	];
 	k.siswa.forEach((s, i) => {
 		const r = r1 + i + 1; // nomor baris Excel
@@ -69,7 +79,9 @@ export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
 			...nilai[i]!,
 			{ f: `SUM(C${r}:${kolom(cJml - 1)}${r})`, v: ada.reduce((a, b) => a + b, 0) },
 			rataSiswa[i] === null ? null : { f: `AVERAGE(C${r}:${kolom(cJml - 1)}${r})`, v: bulat2(rataSiswa[i]!) },
-			rank[i] === null ? null : { f: `RANK(${kolom(cRata)}${r},${rentang(cRata, "$")})`, v: rank[i]! }
+			rank[i] === null ? null : { f: `RANK(${kolom(cRata)}${r},${rentang(cRata, "$")})`, v: rank[i]! },
+			...hadir[i]!,
+			...predikat[i]!
 		]);
 	});
 	const rataKelas = (c: number, vs: (number | null)[]) => {
@@ -82,31 +94,32 @@ export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
 		...kode.map((_, j) => rataKelas(2 + j, nilai.map(v => v[j]!))),
 		rataKelas(cJml, jumlah),
 		rataKelas(cRata, rataSiswa),
-		null
+		null,
+		...Array.from({ length: cAkhir - cRank }, () => null)
 	]);
 	const rKaki = rN + 1;
 
 	// Tanda tangan: kepala sekolah di kiri, wali kelas di kanan.
 	baris.push([]);
-	const gayaTtd = tandaTangan(baris, baris.length, [1, ["Mengetahui,", "Kepala Sekolah"], k.kepsek], [Math.max(cRank - 3, 3), ["", "Wali Kelas"], k.wali]);
+	const gayaTtd = tandaTangan(baris, baris.length, [1, ["Mengetahui,", "Kepala Sekolah"], k.kepsek], [Math.max(cAkhir - 3, 3), ["", "Wali Kelas"], k.wali]);
 	const ws = lembar(baris);
-	gabung(ws, 0, 0, 0, cRank);
-	gabung(ws, 1, 0, 1, cRank);
+	gabung(ws, 0, 0, 0, cAkhir);
+	gabung(ws, 1, 0, 1, cAkhir);
 	gaya(ws, 0, 0, 1, 0, G.judul);
 	for (let r = 3; r <= 5; r++) {
 		gabung(ws, r, 0, r, 1);
 		gaya(ws, r, 0, r, 2, G.tebal);
 	}
-	gaya(ws, R0, 0, R0, cRank, G.kepala);
+	gaya(ws, R0, 0, R0, cAkhir, G.kepala);
 	gaya(ws, r1, 0, rN, 0, G.angka);
 	gaya(ws, r1, 1, rN, 1, G.isi);
 	gaya(ws, r1, 2, rN, cJml, G.angka);
 	gaya(ws, r1, cRata, rN, cRata, G.angka, "0.00");
-	gaya(ws, r1, cRank, rN, cRank, G.angka);
+	gaya(ws, r1, cRank, rN, cAkhir, G.angka);
 	gabung(ws, rKaki, 0, rKaki, 1);
-	gaya(ws, rKaki, 0, rKaki, cRank, G.kaki, "0.00");
+	gaya(ws, rKaki, 0, rKaki, cAkhir, G.kaki, "0.00");
 	gayaTtd(ws);
-	ws["!cols"] = [{ wch: 5 }, { wch: 32 }, ...kode.map(() => ({ wch: 10 })), { wch: 9 }, { wch: 10 }, { wch: 10 }];
+	ws["!cols"] = [{ wch: 5 }, { wch: 32 }, ...kode.map(() => ({ wch: 10 })), { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 5 }, { wch: 5 }, { wch: 5 }, ...ekskul.map(() => ({ wch: 12 }))];
 	ws["!rows"] = [];
 	ws["!rows"][R0] = { hpt: 32 };
 	return ws;

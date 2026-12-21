@@ -42,7 +42,7 @@ describe("leger", () => {
 	});
 
 	it("jumlah, rata-rata, dan peringkat per siswa", () => {
-		const siswa = (id: string, nama: string, a: number, b: number) => ({ id, nama, kelompok: [{ mapel: [{ kode: "A", nama: "A", singkat: "A", nilai: a, capaian: "" }, { kode: "B", nama: "B", singkat: "B", nilai: b, capaian: "" }] }] });
+		const siswa = (id: string, nama: string, a: number, b: number) => ({ id, nama, sakit: 1, izin: null, alpa: 0, ekskul: [{ nama: "Pramuka", predikat: "B", keterangan: "" }], kelompok: [{ mapel: [{ kode: "A", nama: "A", singkat: "A", nilai: a, capaian: "" }, { kode: "B", nama: "B", singkat: "B", nilai: b, capaian: "" }] }] });
 		const kelas = {
 			sekolah: { nama: "SD Contoh" },
 			kepsek: null,
@@ -59,5 +59,8 @@ describe("leger", () => {
 		expect(ws.G9?.f).toBe("RANK(F9,$F$9:$F$10)");
 		expect([ws.G9?.v, ws.G10?.v]).toEqual([2, 1]);
 		expect(ws.C11?.v).toBe(85);
+		// Sesudah peringkat: S, I, A, lalu predikat ekskul.
+		expect([ws.H8?.v, ws.J8?.v, ws.K8?.v]).toEqual(["S", "A", "Pramuka"]);
+		expect([ws.H9?.v, ws.J9?.v, ws.K9?.v]).toEqual([1, 0, "B"]);
 	});
 });
