@@ -1,3 +1,5 @@
+import pkg from "../../package.json";
+
 // Tautan ke permadi.dev sengaja dipasang di header, footer, dan daftar isi sebagai tautan balik.
 const PERMADI = "https://permadi.dev";
 const REPO = "https://github.com/narr07/nilapor";
@@ -30,7 +32,8 @@ export default defineAppConfig({
 		siteName: "Panduan NILAPOR"
 	},
 	repository: "narr07/nilapor",
-	version: "0.1.0",
+	// Versi saat situs dibangun; di browser diganti versi rilis terbaru (useVersiTerbaru).
+	version: pkg.version,
 	header: {
 		title: "NILAPOR",
 		to: "/",

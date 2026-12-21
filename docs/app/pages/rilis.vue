@@ -17,8 +17,12 @@
 	const terbaru = rilis.find(r => !belum(r));
 	const disiapkan = belum(rilis[0]) ? rilis[0] : undefined;
 	const belumRilis = computed(() => !terbaru);
+	// Versi untuk tombol unduh dibaca dari GitHub di browser, jadi langsung benar begitu rilis terbit
+	// walau situs belum dibangun ulang. Sebelum terbaca: versi rilis terakhir di CHANGELOG.
+	const versiGithub = useVersiTerbaru();
+	const versi = computed(() => (versiGithub.value === useAppConfig().version ? terbaru?.versi : versiGithub.value));
 	// Tautan langsung ke installer NSIS di rilis versi ini (nama berkas dari tauri-action).
-	const unduhExe = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR_${terbaru?.versi}_x64-setup.exe`);
+	const unduhExe = computed(() => `${RILIS_GITHUB}/download/v${versi.value}/NILAPOR_${versi.value}_x64-setup.exe`);
 
 	// APK Android untuk guru baru ikut dirilis mulai versi ini. Versi sebelumnya tidak punya berkas APK,
 	// jadi tombolnya disembunyikan supaya tidak mengarah ke 404.
@@ -31,8 +35,8 @@
 		}
 		return true;
 	};
-	const adaApk = computed(() => !!terbaru && minimal(angka(terbaru.versi), APK_SEJAK));
-	const unduhApk = computed(() => `${RILIS_GITHUB}/download/v${terbaru?.versi}/NILAPOR-Guru_${terbaru?.versi}_android.apk`);
+	const adaApk = computed(() => !!versi.value && minimal(angka(versi.value), APK_SEJAK));
+	const unduhApk = computed(() => `${RILIS_GITHUB}/download/v${versi.value}/NILAPOR-Guru_${versi.value}_android.apk`);
 </script>
 
 <template>
@@ -41,7 +45,7 @@
 			<div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
 				<div class="max-w-2xl space-y-2">
 					<UBadge :color="belumRilis ? 'warning' : 'success'" variant="subtle" size="sm">
-						{{ belumRilis ? `Versi ${disiapkan?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${terbaru?.versi}` }}
+						{{ belumRilis ? `Versi ${disiapkan?.versi ?? "pertama"} sedang disiapkan` : `Rilis terbaru: v${versi}` }}
 					</UBadge>
 					<h1 class="text-2xl font-bold text-highlighted sm:text-3xl">
 						Unduh NILAPOR
@@ -60,7 +64,7 @@
 				<div class="flex shrink-0 flex-wrap items-center gap-3">
 					<template v-if="!belumRilis">
 						<UButton
-							:label="`Unduh NILAPOR v${terbaru?.versi} (.exe)`"
+							:label="`Unduh NILAPOR v${versi} (.exe)`"
 							icon="i-lucide-download"
 							size="lg"
 							:to="unduhExe"
@@ -79,7 +83,7 @@
 							size="lg"
 							color="neutral"
 							variant="ghost"
-							:to="`${RILIS_GITHUB}/tag/v${terbaru?.versi}`"
+							:to="`${RILIS_GITHUB}/tag/v${versi}`"
 							target="_blank"
 						/>
 					</template>
