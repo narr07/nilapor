@@ -422,6 +422,10 @@ async fn api_info(State(app): State<AppHandle>) -> Json<Value> {
 const ROMBEL_UTAMA: &str = "(SELECT rombongan_belajar_id FROM pembelajaran_rapor WHERE ptk_id = ?1 AND semester_id = ?2
 	UNION SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ?1 AND semester_id = ?2 AND jenis_rombel = '1')";
 
+// Kelas yang ia walikan: nilai dan TP semua mapel di kelas ini ikut dikirim (hanya dibaca), supaya
+// wali kelas bisa melihat dan mencetak rapor lengkap, termasuk mapel guru lain seperti PAI dan PJOK.
+const ROMBEL_WALI: &str = "(SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ?1 AND semester_id = ?2 AND jenis_rombel = '1')";
+
 // Rombel milik guru: yang ia ajar + yang ia walikan + ekskul yang ia bina (beserta kelas reguler
 // anggota ekskul itu, supaya pembina tahu kelas tiap siswa).
 const ROMBEL_GURU: &str = "(SELECT rombongan_belajar_id FROM pembelajaran_rapor WHERE ptk_id = ?1 AND semester_id = ?2
@@ -450,14 +454,15 @@ pub(crate) fn build_paket(conn: &rusqlite::Connection, ptk_id: &str, sem: &str) 
 		"mapel_rapor": q0("SELECT * FROM mapel_rapor")?,
 		"pembelajaran_rapor": q(&format!("SELECT id, semester_id, rombongan_belajar_id, kode_mapel, ptk_id, sumber, terkunci, dikirim_at FROM pembelajaran_rapor
 			WHERE semester_id = ?2 AND rombongan_belajar_id IN {ROMBEL_UTAMA}"))?,
-		"tujuan_pembelajaran": q("SELECT uid, kode_mapel, tingkat, semester, deskripsi, urutan, sumber FROM tujuan_pembelajaran t
+		"tujuan_pembelajaran": q(&format!("SELECT uid, kode_mapel, tingkat, semester, deskripsi, urutan, sumber FROM tujuan_pembelajaran t
 			WHERE EXISTS (SELECT 1 FROM pembelajaran_rapor pr JOIN rombel r USING (rombongan_belajar_id)
-				WHERE pr.ptk_id = ?1 AND pr.semester_id = ?2 AND pr.kode_mapel = t.kode_mapel AND CAST(r.tingkat AS INTEGER) = t.tingkat)")?,
-		"nilai_rapor": q("SELECT n.pembelajaran_rapor_id, n.peserta_didik_id, n.nilai,
+				WHERE (pr.ptk_id = ?1 OR pr.rombongan_belajar_id IN {ROMBEL_WALI}) AND pr.semester_id = ?2
+					AND pr.kode_mapel = t.kode_mapel AND CAST(r.tingkat AS INTEGER) = t.tingkat)"))?,
+		"nilai_rapor": q(&format!("SELECT n.pembelajaran_rapor_id, n.peserta_didik_id, n.nilai,
 				(SELECT json_group_array(t.uid) FROM json_each(n.tp_optimal) j JOIN tujuan_pembelajaran t ON t.id = j.value) AS tp_optimal,
 				(SELECT json_group_array(t.uid) FROM json_each(n.tp_perlu) j JOIN tujuan_pembelajaran t ON t.id = j.value) AS tp_perlu
 			FROM nilai_rapor n JOIN pembelajaran_rapor pr ON pr.id = n.pembelajaran_rapor_id
-			WHERE pr.ptk_id = ?1 AND pr.semester_id = ?2")?,
+			WHERE (pr.ptk_id = ?1 OR pr.rombongan_belajar_id IN {ROMBEL_WALI}) AND pr.semester_id = ?2"))?,
 		// Isian wali kelas (kehadiran, catatan, kenaikan) untuk kelas yang ia walikan.
 		"rapor_siswa": q("SELECT semester_id, peserta_didik_id, rombongan_belajar_id, sakit, izin, alpa, catatan, naik, kokurikuler FROM rapor_siswa
 			WHERE semester_id = ?2 AND rombongan_belajar_id IN (SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ?1 AND semester_id = ?2 AND jenis_rombel = '1')")?,

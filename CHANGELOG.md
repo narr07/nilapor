@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 (21 Desember 2026)
+
+### Perbaikan
+
+- Wali kelas kini menerima nilai dan TP semua mapel di kelasnya, termasuk mapel yang diajar guru lain seperti PAI dan PJOK. Sebelumnya kolom mapel itu kosong di Status Penilaian dan Cetak Rapor milik wali kelas, padahal di admin sudah terisi.
+- Nilai mapel guru lain di tempat wali kelas selalu mengikuti admin dan hanya untuk dibaca. Wali kelas tetap hanya bisa mengisi mapel yang ia ajar.
+
 ## 0.5.0 (21 Desember 2026)
 
 ### Taraf Serap
