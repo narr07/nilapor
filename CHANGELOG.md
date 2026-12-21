@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3 (belum dirilis)
+
+### Pindah Data Kelas
+
+- Wali kelas yang mengisi rapor di laptop sendiri bisa memindahkan data kelasnya ke laptop operator: Backup & Restore → Pindah Data Kelas → Ekspor, lalu Impor di laptop operator.
+- Isinya nilai dan TP tiap mapel, kehadiran, catatan wali kelas, kenaikan, kokurikuler, dan nilai ekskul satu kelas. Kelas lain tidak tersentuh.
+- Sebelum diimpor tampil pratinjau: berapa isian baru, berubah, atau sama. Tiap mapel bisa diarahkan ke mapel lain (misalnya kode atau nama mapel berbeda di kedua laptop) atau dilewati.
+- Mapel yang diajar guru lain (misalnya PAI, PJOK) bawaannya tidak diimpor, supaya nilai dari guru itu tidak tertimpa.
+- Data laptop operator dibackup otomatis sebelum impor.
+
 ## 0.5.2 (21 Desember 2026)
 
 ### Cetak Taraf Serap

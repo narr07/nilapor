@@ -149,6 +149,8 @@
 					</UButton>
 				</div>
 			</PanelCard>
+
+			<PindahKelas />
 		</div>
 	</ErPage>
 </template>
