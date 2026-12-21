@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.3 (belum dirilis)
+## 0.5.3 (21 Desember 2026)
 
 ### Pindah Data Kelas
 

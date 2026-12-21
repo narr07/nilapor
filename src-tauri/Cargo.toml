@@ -1,6 +1,6 @@
 [package]
 name = "nilapor"
-version = "0.5.2"
+version = "0.5.3"
 description = "NILAPOR - Rapor SD Kurikulum Merdeka, terhubung ke Web Service Dapodik"
 authors = ["narr07"]
 license = "MIT"
