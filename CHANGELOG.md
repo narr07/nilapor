@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.2 (belum dirilis)
+## 0.5.2 (21 Desember 2026)
 
 ### Cetak Taraf Serap
 
