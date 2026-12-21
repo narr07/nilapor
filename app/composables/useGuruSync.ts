@@ -17,12 +17,12 @@ export interface HasilTarik { guru: { nama: string, username: string, ptkId: str
 
 // Kolom yang boleh ditulis dari paket admin (dicocokkan supaya isi paket tidak bisa menyelipkan SQL).
 const KOLOM: Record<string, { cols: string[], key: string, update?: string[] }> = {
-	sekolah: { cols: ["sekolah_id", "npsn", "nama", "alamat", "kecamatan", "kabupaten_kota", "provinsi", "email", "kepsek_ptk_id"], key: "sekolah_id" },
+	sekolah: { cols: ["sekolah_id", "npsn", "nama", "alamat", "kecamatan", "kabupaten_kota", "provinsi", "email", "kepsek_ptk_id", "raw"], key: "sekolah_id" },
 	semester: { cols: ["semester_id", "tahun_ajaran", "nama", "aktif", "synced_at"], key: "semester_id" },
 	ptk: { cols: ["ptk_id", "nama", "nip", "nuptk", "jenis_kelamin", "gelar_depan", "gelar_belakang"], key: "ptk_id" },
 	rombel: { cols: ["rombongan_belajar_id", "semester_id", "nama", "tingkat", "jenis_rombel", "jenis_rombel_str", "kurikulum", "ptk_id"], key: "rombongan_belajar_id" },
 	anggota_rombel: { cols: ["anggota_rombel_id", "rombongan_belajar_id", "peserta_didik_id", "semester_id", "jenis_pendaftaran"], key: "anggota_rombel_id" },
-	peserta_didik: { cols: ["peserta_didik_id", "nama", "nisn", "nipd", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "agama"], key: "peserta_didik_id" },
+	peserta_didik: { cols: ["peserta_didik_id", "nama", "nisn", "nipd", "jenis_kelamin", "tempat_lahir", "tanggal_lahir", "agama", "nama_ayah", "nama_ibu", "raw"], key: "peserta_didik_id" },
 	mapel_rapor: { cols: ["kode", "nama", "singkat", "kelompok", "urutan"], key: "kode" },
 	pembelajaran_rapor: { cols: ["id", "semester_id", "rombongan_belajar_id", "kode_mapel", "ptk_id", "sumber", "terkunci", "dikirim_at"], key: "id" },
 	tujuan_pembelajaran: { cols: ["uid", "kode_mapel", "tingkat", "semester", "deskripsi", "urutan", "sumber"], key: "uid" },

@@ -425,6 +425,15 @@ const ROMBEL_UTAMA: &str = "(SELECT rombongan_belajar_id FROM pembelajaran_rapor
 // Kelas yang ia walikan: nilai dan TP semua mapel di kelas ini ikut dikirim (hanya dibaca), supaya
 // wali kelas bisa melihat dan mencetak rapor lengkap, termasuk mapel guru lain seperti PAI dan PJOK.
 const ROMBEL_WALI: &str = "(SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ?1 AND semester_id = ?2 AND jenis_rombel = '1')";
+// Isian Pelengkap Rapor dari data mentah Dapodik: hanya kolom yang dicetak (tanpa NIK).
+const RAW_SISWA: &str = "json_object('agama_id_str', p.raw->>'agama_id_str', 'anak_keberapa', p.raw->>'anak_keberapa',
+	'sekolah_asal', p.raw->>'sekolah_asal', 'tanggal_masuk_sekolah', p.raw->>'tanggal_masuk_sekolah', 'alamat_jalan', p.raw->>'alamat_jalan',
+	'nomor_telepon_seluler', p.raw->>'nomor_telepon_seluler', 'nomor_telepon_rumah', p.raw->>'nomor_telepon_rumah',
+	'pekerjaan_ayah_id_str', p.raw->>'pekerjaan_ayah_id_str', 'pekerjaan_ibu_id_str', p.raw->>'pekerjaan_ibu_id_str',
+	'nama_wali', p.raw->>'nama_wali', 'pekerjaan_wali_id_str', p.raw->>'pekerjaan_wali_id_str')";
+const RAW_SEKOLAH: &str = "json_object('nss', raw->>'nss', 'alamat_jalan', raw->>'alamat_jalan', 'rt', raw->>'rt', 'rw', raw->>'rw',
+	'dusun', raw->>'dusun', 'kode_pos', raw->>'kode_pos', 'nomor_telepon', raw->>'nomor_telepon', 'desa_kelurahan', raw->>'desa_kelurahan',
+	'kecamatan', raw->>'kecamatan', 'kabupaten_kota', raw->>'kabupaten_kota', 'provinsi', raw->>'provinsi', 'website', raw->>'website', 'email', raw->>'email')";
 
 // Rombel milik guru: yang ia ajar + yang ia walikan + ekskul yang ia bina (beserta kelas reguler
 // anggota ekskul itu, supaya pembina tahu kelas tiap siswa).
@@ -440,17 +449,22 @@ pub(crate) fn build_paket(conn: &rusqlite::Connection, ptk_id: &str, sem: &str) 
 	let p = [Value::from(ptk_id), Value::from(sem)];
 	let q = |sql: &str| db::query(conn, sql, &p).map(Value::from);
 	let q0 = |sql: &str| db::query(conn, sql, &[]).map(Value::from);
-	// Data pribadi siswa/guru dikirim seperlunya saja (tanpa NIK, alamat, data orang tua).
+	// Data pribadi dikirim seperlunya saja (tanpa NIK). Data orang tua, alamat, dan isian Pelengkap
+	// Rapor lain hanya untuk siswa di kelas yang ia walikan, karena wali kelas yang mencetaknya.
 	Ok(json!({
 		"semesterId": sem,
-		"sekolah": q0("SELECT sekolah_id, npsn, nama, alamat, kecamatan, kabupaten_kota, provinsi, email, kepsek_ptk_id FROM sekolah")?,
+		"sekolah": q0(&format!("SELECT sekolah_id, npsn, nama, alamat, kecamatan, kabupaten_kota, provinsi, email, kepsek_ptk_id, {RAW_SEKOLAH} AS raw FROM sekolah"))?,
 		"semester": db::query(conn, "SELECT * FROM semester WHERE semester_id = ?1", &[Value::from(sem)]).map(Value::from)?,
 		"ptk": q0("SELECT ptk_id, nama, nip, nuptk, jenis_kelamin, gelar_depan, gelar_belakang FROM ptk")?,
 		"rombel": q(&format!("SELECT rombongan_belajar_id, semester_id, nama, tingkat, jenis_rombel, jenis_rombel_str, kurikulum, ptk_id FROM rombel WHERE rombongan_belajar_id IN {ROMBEL_GURU}"))?,
 		"anggota_rombel": q(&format!("SELECT * FROM anggota_rombel WHERE rombongan_belajar_id IN {ROMBEL_GURU}"))?,
 		// Data hasil koreksi admin (view siswa_rapor), supaya nama di laptop guru sama dengan di rapor.
-		"peserta_didik": q(&format!("SELECT peserta_didik_id, nama, nisn, nipd, jenis_kelamin, tempat_lahir, tanggal_lahir, agama FROM siswa_rapor
-			WHERE peserta_didik_id IN (SELECT peserta_didik_id FROM anggota_rombel WHERE rombongan_belajar_id IN {ROMBEL_GURU})"))?,
+		"peserta_didik": q(&format!("SELECT s.peserta_didik_id, s.nama, s.nisn, s.nipd, s.jenis_kelamin, s.tempat_lahir, s.tanggal_lahir, s.agama,
+				CASE WHEN w.wali THEN s.nama_ayah END AS nama_ayah, CASE WHEN w.wali THEN s.nama_ibu END AS nama_ibu,
+				CASE WHEN w.wali THEN {RAW_SISWA} END AS raw
+			FROM siswa_rapor s JOIN peserta_didik p USING (peserta_didik_id)
+			JOIN (SELECT peserta_didik_id, MAX(rombongan_belajar_id IN {ROMBEL_WALI}) AS wali FROM anggota_rombel
+				WHERE rombongan_belajar_id IN {ROMBEL_GURU} GROUP BY peserta_didik_id) w USING (peserta_didik_id)"))?,
 		"mapel_rapor": q0("SELECT * FROM mapel_rapor")?,
 		"pembelajaran_rapor": q(&format!("SELECT id, semester_id, rombongan_belajar_id, kode_mapel, ptk_id, sumber, terkunci, dikirim_at FROM pembelajaran_rapor
 			WHERE semester_id = ?2 AND rombongan_belajar_id IN {ROMBEL_UTAMA}"))?,
@@ -1005,6 +1019,42 @@ mod tests {
 		}
 		let _ = c1.start_kill();
 		let _ = c2.start_kill();
+	}
+
+	// Data Pelengkap Rapor (orang tua, alamat, dll.) hanya ikut untuk siswa kelas yang diwalikan, tanpa NIK.
+	#[test]
+	fn paket_pelengkap_hanya_untuk_kelas_wali() {
+		let tmp = std::env::temp_dir().join(format!("nilapor-paket-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&tmp);
+		std::fs::create_dir_all(&tmp).unwrap();
+		let db = db::open(&tmp);
+		let conn = db.lock().unwrap();
+		conn.execute_batch(
+			r#"INSERT INTO sekolah (sekolah_id, npsn, nama, raw) VALUES ('SK', '1', 'SD Uji', '{"nss":"101","desa_kelurahan":"Teja","nik_kepsek":"rahasia"}');
+			INSERT INTO rombel (rombongan_belajar_id, semester_id, nama, tingkat, jenis_rombel, ptk_id) VALUES ('K1', '20261', 'Kelas 1', '1', '1', 'W'), ('K2', '20261', 'Kelas 2', '2', '1', 'O');
+			INSERT INTO anggota_rombel (anggota_rombel_id, rombongan_belajar_id, peserta_didik_id, semester_id) VALUES ('a1', 'K1', 'S1', '20261'), ('a2', 'K2', 'S2', '20261');
+			INSERT INTO peserta_didik (peserta_didik_id, nama, nik, nama_ayah, raw) VALUES
+				('S1', 'Adeva', '3200', 'Budi', '{"nik":"3200","alamat_jalan":"Kp. Teja","sekolah_asal":"TK Melati"}'),
+				('S2', 'Tiara', '3201', 'Cecep', '{"nik":"3201","alamat_jalan":"Kp. Lain"}');
+			INSERT INTO pembelajaran_rapor (semester_id, rombongan_belajar_id, kode_mapel, ptk_id) VALUES ('20261', 'K2', 'MTK', 'W');"#,
+		)
+		.unwrap();
+		let paket = build_paket(&conn, "W", "20261").unwrap();
+		let siswa = |id: &str| paket["peserta_didik"].as_array().unwrap().iter().find(|s| s["peserta_didik_id"] == id).unwrap().clone();
+		let s1 = siswa("S1");
+		let raw1: Value = serde_json::from_str(s1["raw"].as_str().unwrap()).unwrap();
+		assert_eq!(s1["nama_ayah"], "Budi");
+		assert_eq!(raw1["alamat_jalan"], "Kp. Teja");
+		assert_eq!(raw1["sekolah_asal"], "TK Melati");
+		assert!(raw1.get("nik").is_none() && s1.get("nik").is_none(), "NIK tidak boleh ikut");
+		let s2 = siswa("S2");
+		assert!(s2["raw"].is_null() && s2["nama_ayah"].is_null(), "siswa kelas lain tanpa data pelengkap");
+		let sek: Value = serde_json::from_str(paket["sekolah"][0]["raw"].as_str().unwrap()).unwrap();
+		assert_eq!(sek["desa_kelurahan"], "Teja");
+		assert!(sek.get("nik_kepsek").is_none());
+		drop(conn);
+		drop(db);
+		let _ = std::fs::remove_dir_all(&tmp);
 	}
 
 	#[test]
