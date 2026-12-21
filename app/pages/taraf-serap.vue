@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import type { SerapKelas, SerapMapel } from "~/utils/tarafSerap";
+	import type { SerapInfo, SerapKelas, SerapMapel } from "~/utils/tarafSerap";
 	import { invoke } from "~/utils/jembatan";
 	import { buildTarafSerap, dayaSerap, nilaiDipakai, TARGET } from "~/utils/tarafSerap";
 
@@ -98,23 +98,67 @@
 		});
 	}
 
+	// Identitas sekolah, kepala sekolah, wali tiap kelas, tempat & tanggal (sama dengan Cetak Rapor).
+	async function siapkan(sem: string): Promise<{ info: SerapInfo, daftar: SerapKelas[] }> {
+		const sekolah = await db.first<{ nama: string, kecamatan: string | null, kepsek_ptk_id: string | null }>("SELECT nama, kecamatan, kepsek_ptk_id FROM sekolah LIMIT 1");
+		const tempat = (await db.getSetting("rapor_tempat")) ?? (sekolah?.kecamatan?.replace(/^kec(amatan)?\.?\s*/i, "") ?? "");
+		const tanggal = (await db.getSetting(`rapor_tanggal:${sem}`)) ?? new Date().toLocaleDateString("sv-SE");
+		const daftar = await Promise.all(kelas.value.map(async k => ({ ...k, mapel: k.mapel.map(m => ({ ...m })), wali: await penanda(wali.get(k.rombelId)) })));
+		return {
+			info: {
+				sekolah: sekolah?.nama ?? "",
+				semester: sem.endsWith("1") ? "Ganjil" : "Genap",
+				tahunAjaran: tahunAjaran(sem),
+				kepsek: await penanda(sekolah?.kepsek_ptk_id),
+				tempatTanggal: tempatTanggal(tempat, tanggal)
+			},
+			daftar
+		};
+	}
+
+	// Cetak: lembar hanya dirender selama dialog cetak terbuka, lalu dikosongkan lagi (afterprint).
+	const cetakan = ref<{ info: SerapInfo, kelas: SerapKelas[], rekap: SerapKelas[] | null }>();
+	const mencetak = ref(false);
+	useEventListener(window, "afterprint", () => {
+		cetakan.value = undefined;
+	});
+	useHead({ style: [{ key: "serap-page", textContent: "@page { size: 210mm 297mm; margin: 0; }" }] });
+	async function cetak(jenis: "kelas" | "semua" | "rekap") {
+		const sem = session.value?.semesterId;
+		if (!sem)
+			return;
+		mencetak.value = true;
+		try {
+			const { info, daftar } = await siapkan(sem);
+			cetakan.value = {
+				info,
+				kelas: jenis === "kelas" ? daftar.filter(k => k.rombelId === rombelId.value) : jenis === "semua" ? daftar : [],
+				rekap: jenis === "kelas" ? null : daftar
+			};
+			await nextTick();
+			window.print();
+		}
+		catch (e) {
+			toast.add({ title: "Gagal menyiapkan cetak", description: pesanError(e), color: "error" });
+		}
+		finally {
+			mencetak.value = false;
+		}
+	}
+	const cetakItems = computed(() => [
+		{ label: `Cetak ${kini.value?.nama ?? "kelas ini"}`, icon: "lucide:file-text", onSelect: () => cetak("kelas") },
+		{ label: `Semua kelas + rekap (${kelas.value.length + 1} lembar)`, icon: "lucide:files", onSelect: () => cetak("semua") },
+		{ label: "Rekap saja", icon: "lucide:table", onSelect: () => cetak("rekap") }
+	]);
+
 	async function unduh() {
 		const sem = session.value?.semesterId;
 		if (!sem)
 			return;
 		mengunduh.value = true;
 		try {
-			const sekolah = await db.first<{ nama: string, kecamatan: string | null, kepsek_ptk_id: string | null }>("SELECT nama, kecamatan, kepsek_ptk_id FROM sekolah LIMIT 1");
-			const tempat = (await db.getSetting("rapor_tempat")) ?? (sekolah?.kecamatan?.replace(/^kec(amatan)?\.?\s*/i, "") ?? "");
-			const tanggal = (await db.getSetting(`rapor_tanggal:${sem}`)) ?? new Date().toLocaleDateString("sv-SE");
-			const daftar = await Promise.all(kelas.value.map(async k => ({ ...k, wali: await penanda(wali.get(k.rombelId)) })));
-			const bytes = buildTarafSerap({
-				sekolah: sekolah?.nama ?? "",
-				semester: sem.endsWith("1") ? "Ganjil" : "Genap",
-				tahunAjaran: tahunAjaran(sem),
-				kepsek: await penanda(sekolah?.kepsek_ptk_id),
-				tempatTanggal: tempatTanggal(tempat, tanggal)
-			}, daftar);
+			const { info, daftar } = await siapkan(sem);
+			const bytes = buildTarafSerap(info, daftar);
 			const path = await invoke<string>("save_to_downloads", { fileName: `Taraf Serap ${semesterLabel(sem).replace("/", "-")}.xlsx`, bytes: Array.from(bytes) });
 			toast.add({
 				title: "Taraf serap tersimpan di Downloads",
@@ -178,6 +222,16 @@
 						icon="lucide:save"
 						:loading="menyimpan"
 						@click="simpan" />
+					<UDropdownMenu :items="cetakItems" :content="{ align: 'end' }">
+						<UButton
+							label="Cetak"
+							icon="lucide:printer"
+							trailing-icon="lucide:chevron-down"
+							color="neutral"
+							variant="outline"
+							:loading="mencetak"
+							:disabled="loading" />
+					</UDropdownMenu>
 					<UButton
 						label="Unduh Excel"
 						icon="lucide:file-spreadsheet"
@@ -338,4 +392,18 @@
 			</div>
 		</div>
 	</ErPage>
+
+	<!-- Isi yang benar-benar dicetak: hanya tampil saat mencetak, satu lembar per halaman. -->
+	<Teleport to="body">
+		<div class="cetak-root">
+			<template v-if="cetakan">
+				<div v-for="k in cetakan.kelas" :key="k.rombelId" class="cetak-siswa">
+					<TarafSerapLembar :info="cetakan.info" :kelas="k" />
+				</div>
+				<div v-if="cetakan.rekap" class="cetak-siswa">
+					<TarafSerapLembar :info="cetakan.info" :rekap="cetakan.rekap" />
+				</div>
+			</template>
+		</div>
+	</Teleport>
 </template>

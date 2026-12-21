@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2 (belum dirilis)
+
+### Cetak Taraf Serap
+
+- Halaman Taraf Serap punya tombol Cetak: satu kelas, semua kelas sekaligus rekapnya, atau rekap saja.
+- Lembar per kelas berisi tabel target kurikulum, rata-rata nilai, daya serap, dan keterangan, lengkap dengan tanda tangan kepala sekolah dan guru kelas.
+- Lembar rekap memuat tabel target dan rata-rata nilai semua kelas, dengan tempat tanda tangan pengawas dan kepala sekolah.
+- Tempat dan tanggal tanda tangan mengikuti pengaturan Cetak Rapor.
+
 ## 0.5.1 (21 Desember 2026)
 
 ### Perbaikan
