@@ -157,6 +157,51 @@ export function useDapodikSync() {
 		return "Data Semester berhasil diupdate";
 	}
 
+	function gtkStatements(gtk: any[], ts: string): SqlStatement[] {
+		return gtk.map(g => ({
+			sql: `INSERT INTO ptk (ptk_id, nama, nip, nuptk, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, jenis_ptk, jabatan_ptk, status_kepegawaian, raw, synced_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT(ptk_id) DO UPDATE SET nama = excluded.nama, nip = excluded.nip, nuptk = excluded.nuptk, nik = excluded.nik,
+						jenis_kelamin = excluded.jenis_kelamin, tempat_lahir = excluded.tempat_lahir, tanggal_lahir = excluded.tanggal_lahir,
+						jenis_ptk = excluded.jenis_ptk, jabatan_ptk = excluded.jabatan_ptk, status_kepegawaian = excluded.status_kepegawaian,
+						raw = excluded.raw, synced_at = excluded.synced_at`,
+			params: [g.ptk_id, g.nama, s(g.nip), s(g.nuptk), s(g.nik), s(g.jenis_kelamin), s(g.tempat_lahir), s(g.tanggal_lahir),
+				s(g.jenis_ptk_id_str), s(g.jabatan_ptk_id_str), s(g.status_kepegawaian_id_str), JSON.stringify(g), ts]
+		}));
+	}
+
+	function pdStatements(pd: any[], ts: string): SqlStatement[] {
+		return pd.map(p => ({
+			sql: `INSERT INTO peserta_didik (peserta_didik_id, nama, nisn, nipd, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, nama_ayah, nama_ibu, raw, synced_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT(peserta_didik_id) DO UPDATE SET nama = excluded.nama, nisn = excluded.nisn, nipd = excluded.nipd, nik = excluded.nik,
+						jenis_kelamin = excluded.jenis_kelamin, tempat_lahir = excluded.tempat_lahir, tanggal_lahir = excluded.tanggal_lahir,
+						agama = excluded.agama, nama_ayah = excluded.nama_ayah, nama_ibu = excluded.nama_ibu, raw = excluded.raw, synced_at = excluded.synced_at`,
+			params: [p.peserta_didik_id, p.nama, s(p.nisn), s(p.nipd), s(p.nik), s(p.jenis_kelamin), s(p.tempat_lahir), s(p.tanggal_lahir),
+				s(p.agama_id_str), s(p.nama_ayah), s(p.nama_ibu), JSON.stringify(p), ts]
+		}));
+	}
+
+	// Pembaruan otomatis saat NILAPOR admin dibuka: hanya identitas sekolah, guru, dan siswa (upsert).
+	// Tidak menghapus apa pun dan tidak menyentuh kelas, anggota kelas, nilai, atau koreksi siswa;
+	// perubahan kelas tetap lewat Ambil Data Dapodik. Mengembalikan jumlah siswa yang datanya berubah.
+	async function perbaruiIdentitas(semesterId: string): Promise<number | null> {
+		const ws = await getWebService();
+		if (!ws)
+			return null;
+		const sekolah = await dapodikGet(ws, "getSekolah", semesterId);
+		const gtk = await dapodikGet(ws, "getGtk", semesterId);
+		const pd = await dapodikGet(ws, "getPesertaDidik", semesterId);
+		// Dapodik menjawab kosong (mis. sedang bermasalah): jangan apa-apakan data yang ada.
+		if (!sekolah.length || !pd.length)
+			return null;
+		const lama = new Map((await db.query<{ id: string, raw: string | null }>("SELECT peserta_didik_id AS id, raw FROM peserta_didik")).map(r => [r.id, r.raw]));
+		const berubah = pd.filter(p => lama.get(p.peserta_didik_id) !== JSON.stringify(p)).length;
+		const ts = now();
+		await db.batch([...sekolahStatements(sekolah), ...gtkStatements(gtk, ts), ...pdStatements(pd, ts)]);
+		return berubah;
+	}
+
 	// "Ambil Seluruh Data": berurutan (bukan paralel) supaya PC Dapodik tidak terbebani.
 	async function ambilSemua(semesterId: string, onStep: (msg: string) => void): Promise<Record<string, number>> {
 		const ws = await requireWebService();
@@ -183,29 +228,7 @@ export function useDapodikSync() {
 		const st: SqlStatement[] = [...sekolahStatements(sekolah), semesterStatement(semesterId)];
 
 		// GTK & siswa: upsert, kolom lokal (gelar) tidak ditimpa.
-		for (const g of gtk) {
-			st.push({
-				sql: `INSERT INTO ptk (ptk_id, nama, nip, nuptk, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, jenis_ptk, jabatan_ptk, status_kepegawaian, raw, synced_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(ptk_id) DO UPDATE SET nama = excluded.nama, nip = excluded.nip, nuptk = excluded.nuptk, nik = excluded.nik,
-						jenis_kelamin = excluded.jenis_kelamin, tempat_lahir = excluded.tempat_lahir, tanggal_lahir = excluded.tanggal_lahir,
-						jenis_ptk = excluded.jenis_ptk, jabatan_ptk = excluded.jabatan_ptk, status_kepegawaian = excluded.status_kepegawaian,
-						raw = excluded.raw, synced_at = excluded.synced_at`,
-				params: [g.ptk_id, g.nama, s(g.nip), s(g.nuptk), s(g.nik), s(g.jenis_kelamin), s(g.tempat_lahir), s(g.tanggal_lahir),
-					s(g.jenis_ptk_id_str), s(g.jabatan_ptk_id_str), s(g.status_kepegawaian_id_str), JSON.stringify(g), ts]
-			});
-		}
-		for (const p of pd) {
-			st.push({
-				sql: `INSERT INTO peserta_didik (peserta_didik_id, nama, nisn, nipd, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, agama, nama_ayah, nama_ibu, raw, synced_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT(peserta_didik_id) DO UPDATE SET nama = excluded.nama, nisn = excluded.nisn, nipd = excluded.nipd, nik = excluded.nik,
-						jenis_kelamin = excluded.jenis_kelamin, tempat_lahir = excluded.tempat_lahir, tanggal_lahir = excluded.tanggal_lahir,
-						agama = excluded.agama, nama_ayah = excluded.nama_ayah, nama_ibu = excluded.nama_ibu, raw = excluded.raw, synced_at = excluded.synced_at`,
-				params: [p.peserta_didik_id, p.nama, s(p.nisn), s(p.nipd), s(p.nik), s(p.jenis_kelamin), s(p.tempat_lahir), s(p.tanggal_lahir),
-					s(p.agama_id_str), s(p.nama_ayah), s(p.nama_ibu), JSON.stringify(p), ts]
-			});
-		}
+		st.push(...gtkStatements(gtk, ts), ...pdStatements(pd, ts));
 
 		// Rombel, anggota, pembelajaran: ganti total per semester, supaya rombel/anggota yang
 		// dihapus di Dapodik ikut hilang di sini.
@@ -280,5 +303,5 @@ export function useDapodikSync() {
 		};
 	}
 
-	return { getWebService, requireWebService, testKoneksi, ambilSemester, ambilSemua };
+	return { getWebService, requireWebService, testKoneksi, ambilSemester, ambilSemua, perbaruiIdentitas };
 }

@@ -5,14 +5,27 @@ import { join } from "node:path";
 
 const dbRsPath = join(import.meta.dir, "..", "src-tauri", "src", "db.rs");
 const rs = readFileSync(dbRsPath, "utf8");
-const schema = rs.match(/execute_batch\(\s*"([\s\S]*?)",\s*\)/)![1];
+// Skema seperti di aplikasi: semua blok execute_batch dan add_column di db.rs. Urutan di berkas
+// tidak sama dengan urutan jalan, jadi diulang dua putaran; langkah yang belum bisa jalan dilewati.
 const sqlite = new Database(":memory:");
-sqlite.exec(schema);
+const langkah = [...rs.matchAll(/execute_batch\(\s*"([\s\S]*?)",?\s*\)|add_column\(conn, "(\w+)", "(\w+)", "((?:[^"\\]|\\.)*)"\)/g)]
+	.map(m => (m[1] !== undefined ? m[1].replace(/\\"/g, "\"") : `ALTER TABLE ${m[2]} ADD COLUMN ${m[3]} ${m[4]!.replace(/\\"/g, "\"")}`));
+for (let putaran = 0; putaran < 2; putaran++) {
+	for (const sql of langkah) {
+		try {
+			sqlite.exec(sql);
+		}
+		catch {}
+	}
+}
 
 mock.module("@tauri-apps/api/core", () => ({
 	invoke: async (cmd: string, args: any) => {
 		if (cmd === "dapodik_request") {
 			const r = args.req;
+			const palsu = (globalThis as any).dapodikPalsu as Record<string, unknown[]> | undefined;
+			if (palsu)
+				return { status: 200, body: JSON.stringify({ success: true, rows: palsu[r.path.replace("WebService/", "")] ?? [] }) };
 			const u = new URL(`${r.baseUrl}/${r.path}`);
 			u.searchParams.set("npsn", r.npsn);
 			if (r.semesterId) u.searchParams.set("semester_id", r.semesterId);
@@ -63,3 +76,28 @@ test.skipIf(!process.env.DAPODIK_TOKEN)("tes koneksi + ambil semester + ambil se
 	sqlite.run("UPDATE webservice SET token = 'salah'");
 	await expect(s.testKoneksi()).rejects.toThrow("Aplikasi tidak terdaftar");
 }, 120000);
+
+test("pembaruan otomatis hanya memperbarui identitas, tidak menghapus kelas atau anggota", async () => {
+	sqlite.run("DELETE FROM webservice");
+	sqlite.prepare("INSERT INTO webservice (nama_aplikasi, ip_dapodik, port, token, npsn) VALUES ('tes','localhost',5774,'t','123')").run();
+	sqlite.run("INSERT OR REPLACE INTO rombel (rombongan_belajar_id, semester_id, nama, tingkat, jenis_rombel) VALUES ('R1', '20261', 'Kelas 1', '1', '1')");
+	sqlite.run("INSERT OR REPLACE INTO anggota_rombel (anggota_rombel_id, rombongan_belajar_id, peserta_didik_id, semester_id) VALUES ('A1', 'R1', 'S1', '20261')");
+	sqlite.run("INSERT OR REPLACE INTO peserta_didik (peserta_didik_id, nama, raw) VALUES ('S1', 'Adeva', '{}')");
+	const sekolah = [{ sekolah_id: "SK", npsn: "123", nama: "SD Contoh" }];
+	const s = useDapodikSync();
+	const g = globalThis as any;
+
+	// Dapodik mengirim siswa kosong → tidak ada yang diubah.
+	g.dapodikPalsu = { getSekolah: sekolah, getGtk: [], getPesertaDidik: [] };
+	expect(await s.perbaruiIdentitas("20261")).toBeNull();
+
+	const siswa = { peserta_didik_id: "S1", nama: "Adeva", sekolah_asal: "TK Melati", nomor_telepon_seluler: "0812", agama_id_str: "Islam" };
+	g.dapodikPalsu = { getSekolah: sekolah, getGtk: [], getPesertaDidik: [siswa] };
+	expect(await s.perbaruiIdentitas("20261")).toBe(1);
+	expect(JSON.parse((sqlite.query("SELECT raw FROM peserta_didik WHERE peserta_didik_id = 'S1'").get() as any).raw).sekolah_asal).toBe("TK Melati");
+	expect(sqlite.query("SELECT COUNT(*) c FROM rombel WHERE rombongan_belajar_id = 'R1'").get()).toEqual({ c: 1 });
+	expect(sqlite.query("SELECT COUNT(*) c FROM anggota_rombel WHERE anggota_rombel_id = 'A1'").get()).toEqual({ c: 1 });
+	// Dibuka lagi tanpa perubahan di Dapodik → tidak ada pemberitahuan.
+	expect(await s.perbaruiIdentitas("20261")).toBe(0);
+	g.dapodikPalsu = undefined;
+});

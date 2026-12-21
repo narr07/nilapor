@@ -84,5 +84,6 @@
 		<slot />
 
 		<UpdateNotifier />
+		<DapodikOtomatis />
 	</UDashboardGroup>
 </template>
