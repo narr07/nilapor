@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { PelengkapKelas, RaporKelas } from "~/composables/useRapor";
-	import { invoke } from "~/utils/jembatan";
+	import { bisaPdf, invoke, simpanPdf } from "~/utils/jembatan";
 
 	// Cetak rapor satu kelas (padanan Cetak Nilai → Nilai Rapor). Hasilnya lewat dialog cetak
 	// Windows: langsung ke printer, atau "Microsoft Print to PDF" / "Simpan sebagai PDF".
@@ -311,7 +311,14 @@
 
 	// ===== Cetak =====
 	const mencetak = ref(false);
-	async function cetak() {
+	const namaPdf = computed(() => {
+		const apa = jenis.value === "leger" ? "Leger" : jenis.value === "pelengkap" ? "Pelengkap" : "Rapor";
+		const siapa = cakupan.value === "semua" ? "Semua Kelas" : cakupan.value === "siswa" ? (dicetak.value[0]?.nama ?? "") : (data.value?.kelas.nama ?? "");
+		return `${apa} ${siapa} ${semesterLabel(session.value?.semesterId).replace("/", "-")}`;
+	});
+
+	// keluaran "pdf": lembar yang sama dengan cetak, langsung disimpan ke Downloads (Windows).
+	async function cetak(keluaran: "cetak" | "pdf" = "cetak") {
 		if (cakupan.value !== "semua" && !dicetak.value.length)
 			return;
 		if (terblokir.value)
@@ -338,10 +345,19 @@
 				await until(() => tersusun.value.size >= lembar.value.length).toBe(true, { timeout: 20000, throwOnTimeout: true });
 				await nextTick();
 			}
-			window.print();
+			if (keluaran === "pdf") {
+				const path = await simpanPdf(namaPdf.value, jenis.value === "leger" ? kertasLeger.value : ukuranKertas.value);
+				bolehRender.value = false;
+				toast.add({ title: "PDF tersimpan di Downloads", description: path, color: "success", icon: "lucide:file-check" });
+			}
+			else {
+				window.print();
+			}
 		}
 		catch (e) {
-			toast.add({ title: "Gagal membuka dialog cetak", description: pesanError(e), color: "error" });
+			if (keluaran === "pdf")
+				bolehRender.value = false;
+			toast.add({ title: keluaran === "pdf" ? "Gagal menyimpan PDF" : "Gagal membuka dialog cetak", description: pesanError(e), color: "error" });
 		}
 		finally {
 			mencetak.value = false;
@@ -520,9 +536,19 @@
 					:icon="terblokir ? 'lucide:lock' : 'lucide:printer'"
 					:loading="mencetak || loading"
 					:disabled="terblokir || (cakupan !== 'semua' && !dicetak.length)"
-					@click="cetak"
+					@click="cetak()"
 				>
 					{{ terblokir ? "Nilai belum lengkap" : labelCetak }}
+				</UButton>
+				<UButton
+					v-if="bisaPdf()"
+					block
+					variant="outline"
+					icon="lucide:file-down"
+					:loading="mencetak"
+					:disabled="loading || terblokir || (cakupan !== 'semua' && !dicetak.length)"
+					@click="cetak('pdf')">
+					Simpan PDF
 				</UButton>
 				<UDropdownMenu v-if="kelasList.length > 1" :items="legerItems">
 					<UButton

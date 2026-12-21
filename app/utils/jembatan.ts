@@ -148,3 +148,9 @@ export async function invoke<T = unknown>(cmd: string, args: Record<string, any>
 			throw new Error("Fitur ini hanya tersedia di aplikasi NILAPOR. Lewat browser, guru cukup mengisi nilai.");
 	}
 }
+
+// PDF langsung tanpa dialog cetak: hanya aplikasi desktop Windows (WebView2). Di Android dan browser
+// guru tetap lewat Cetak → Simpan sebagai PDF. Mengembalikan path file di Downloads.
+export const bisaPdf = () => isTauri() && navigator.userAgent.includes("Windows");
+export const simpanPdf = (nama: string, kertas: { w: number, h: number }) =>
+	invoke<string>("simpan_pdf", { nama: `${nama.replace(/\s+/g, " ").trim()}.pdf`, lebarMm: kertas.w, tinggiMm: kertas.h });

@@ -445,7 +445,14 @@ pub async fn users_set_password(app: tauri::AppHandle, items: Vec<SetPassword>) 
 // dari frontend diabaikan, jadi file tidak bisa ditulis ke luar Downloads.
 #[tauri::command(async)]
 pub fn save_to_downloads(app: tauri::AppHandle, file_name: String, bytes: Vec<u8>) -> Result<String, String> {
-	let dir = folder_simpan(&app)?;
+	let dest = tujuan_unik(&app, &file_name)?;
+	std::fs::write(&dest, bytes).map_err(|e| format!("Gagal menyimpan file: {e}"))?;
+	Ok(dest.to_string_lossy().into_owned())
+}
+
+// Path di folder Downloads yang belum dipakai: "nama.ext", lalu "nama (1).ext", dst.
+fn tujuan_unik(app: &tauri::AppHandle, file_name: &str) -> Result<std::path::PathBuf, String> {
+	let dir = folder_simpan(app)?;
 	std::fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder Downloads: {e}"))?;
 
 	let name = std::path::Path::new(&file_name);
@@ -457,7 +464,67 @@ pub fn save_to_downloads(app: tauri::AppHandle, file_name: String, bytes: Vec<u8
 		dest = dir.join(format!("{stem} ({n}){ext}"));
 		n += 1;
 	}
+	Ok(dest)
+}
 
-	std::fs::write(&dest, bytes).map_err(|e| format!("Gagal menyimpan file: {e}"))?;
-	Ok(dest.to_string_lossy().into_owned())
+// Simpan tampilan cetak (media print, sama persis dengan dialog cetak) langsung sebagai PDF di
+// Downloads, lewat WebView2 PrintToPdf. Ukuran kertas dari halaman (mm), margin nol karena tata letak
+// diatur CSS. Selain Windows: Err, dan tampilan memakai dialog cetak.
+#[tauri::command]
+pub async fn simpan_pdf(app: tauri::AppHandle, webview: tauri::Webview, nama: String, lebar_mm: f64, tinggi_mm: f64) -> Result<String, String> {
+	let bersih: String = nama.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+	let dest = tujuan_unik(&app, &bersih)?;
+	#[cfg(windows)]
+	{
+		use std::sync::{Arc, Mutex};
+		use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment6, ICoreWebView2_7};
+		use windows_core::{Interface, HSTRING};
+
+		let (tx, rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
+		let tx = Arc::new(Mutex::new(Some(tx)));
+		let kirim = move |h: Result<(), String>| {
+			if let Some(t) = tx.lock().unwrap().take() {
+				let _ = t.send(h);
+			}
+		};
+		let path = HSTRING::from(dest.as_os_str());
+		webview
+			.with_webview(move |w| {
+				let mulai = || -> windows_core::Result<()> {
+					unsafe {
+						let core: ICoreWebView2_7 = w.controller().CoreWebView2()?.cast()?;
+						let s = w.environment().cast::<ICoreWebView2Environment6>()?.CreatePrintSettings()?;
+						s.SetPageWidth(lebar_mm / 25.4)?;
+						s.SetPageHeight(tinggi_mm / 25.4)?;
+						s.SetMarginTop(0.0)?;
+						s.SetMarginBottom(0.0)?;
+						s.SetMarginLeft(0.0)?;
+						s.SetMarginRight(0.0)?;
+						s.SetShouldPrintBackgrounds(true)?;
+						s.SetShouldPrintHeaderAndFooter(false)?;
+						let k = kirim.clone();
+						let selesai = webview2_com::PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+							k(match hr {
+								Ok(()) if ok => Ok(()),
+								Ok(()) => Err("WebView2 gagal membuat PDF".into()),
+								Err(e) => Err(e.to_string()),
+							});
+							Ok(())
+						}));
+						core.PrintToPdf(&path, &s, &selesai)
+					}
+				};
+				if let Err(e) = mulai() {
+					kirim(Err(format!("Simpan PDF tidak didukung WebView2 ini: {e}")));
+				}
+			})
+			.map_err(|e| e.to_string())?;
+		rx.await.map_err(|_| "Simpan PDF terputus".to_string())??;
+		Ok(dest.to_string_lossy().into_owned())
+	}
+	#[cfg(not(windows))]
+	{
+		let _ = (webview, dest, lebar_mm, tinggi_mm);
+		Err("Simpan PDF langsung hanya di Windows. Pakai Cetak, lalu pilih Simpan sebagai PDF.".into())
+	}
 }

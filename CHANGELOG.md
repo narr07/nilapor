@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6 (belum dirilis)
+
+### Simpan PDF
+
+- Tombol baru Simpan PDF di Cetak Rapor (Nilai Rapor, Pelengkap, Leger), Taraf Serap, dan Transkrip Ijazah. PDF langsung tersimpan di folder Downloads tanpa dialog cetak, isinya sama persis dengan hasil cetak (ukuran kertas, satu rapor per halaman, leger mendatar).
+- Bisa satu siswa, satu kelas, atau semua kelas sekaligus. Nama file mengikuti isinya, misalnya "Rapor Kelas 5 2026-2027 Ganjil.pdf".
+- Tersedia di aplikasi Windows. Di HP Android dan browser guru tetap lewat Cetak, lalu pilih Simpan sebagai PDF.
+
 ## 0.5.5 (21 Desember 2026)
 
 ### Pelengkap Rapor di tempat wali kelas

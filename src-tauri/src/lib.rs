@@ -42,6 +42,7 @@ pub fn run() {
 			cmds::guru_set_local_user,
 			cmds::users_set_password,
 			cmds::save_to_downloads,
+			cmds::simpan_pdf,
 			cmds::buka_tautan,
 			sesi::sesi_buka,
 			sesi::sesi_tutup,

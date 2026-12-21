@@ -1,6 +1,6 @@
 <script setup lang="ts">
 	import type { SerapInfo, SerapKelas, SerapMapel } from "~/utils/tarafSerap";
-	import { invoke } from "~/utils/jembatan";
+	import { bisaPdf, invoke, simpanPdf } from "~/utils/jembatan";
 	import { buildTarafSerap, dayaSerap, nilaiDipakai, TARGET } from "~/utils/tarafSerap";
 
 	// Laporan Pencapaian Target Kurikulum dan Daya Serap. Rata-rata tiap mapel otomatis dari nilai rapor;
@@ -123,7 +123,8 @@
 		cetakan.value = undefined;
 	});
 	useHead({ style: [{ key: "serap-page", textContent: "@page { size: 210mm 297mm; margin: 0; }" }] });
-	async function cetak(jenis: "kelas" | "semua" | "rekap") {
+	// keluaran "pdf": lembar yang sama langsung disimpan ke Downloads (Windows).
+	async function cetak(jenis: "kelas" | "semua" | "rekap", keluaran: "cetak" | "pdf" = "cetak") {
 		const sem = session.value?.semesterId;
 		if (!sem)
 			return;
@@ -136,20 +137,35 @@
 				rekap: jenis === "kelas" ? null : daftar
 			};
 			await nextTick();
-			window.print();
+			if (keluaran === "pdf") {
+				const siapa = jenis === "kelas" ? (kini.value?.nama ?? "") : jenis === "semua" ? "Semua Kelas" : "Rekap";
+				const path = await simpanPdf(`Taraf Serap ${siapa} ${semesterLabel(sem).replace("/", "-")}`, { w: 210, h: 297 });
+				cetakan.value = undefined;
+				toast.add({ title: "PDF tersimpan di Downloads", description: path, color: "success", icon: "lucide:file-check" });
+			}
+			else {
+				window.print();
+			}
 		}
 		catch (e) {
-			toast.add({ title: "Gagal menyiapkan cetak", description: pesanError(e), color: "error" });
+			cetakan.value = undefined;
+			toast.add({ title: keluaran === "pdf" ? "Gagal menyimpan PDF" : "Gagal menyiapkan cetak", description: pesanError(e), color: "error" });
 		}
 		finally {
 			mencetak.value = false;
 		}
 	}
-	const cetakItems = computed(() => [
-		{ label: `Cetak ${kini.value?.nama ?? "kelas ini"}`, icon: "lucide:file-text", onSelect: () => cetak("kelas") },
-		{ label: `Semua kelas + rekap (${kelas.value.length + 1} lembar)`, icon: "lucide:files", onSelect: () => cetak("semua") },
-		{ label: "Rekap saja", icon: "lucide:table", onSelect: () => cetak("rekap") }
-	]);
+	const cetakItems = computed(() => {
+		const pilihan = (k: "cetak" | "pdf") => [
+			{ label: `${kini.value?.nama ?? "Kelas ini"}`, icon: "lucide:file-text", onSelect: () => cetak("kelas", k) },
+			{ label: `Semua kelas + rekap (${kelas.value.length + 1} lembar)`, icon: "lucide:files", onSelect: () => cetak("semua", k) },
+			{ label: "Rekap saja", icon: "lucide:table", onSelect: () => cetak("rekap", k) }
+		];
+		return [
+			[{ label: "Cetak", type: "label" as const }, ...pilihan("cetak")],
+			...(bisaPdf() ? [[{ label: "Simpan PDF", type: "label" as const }, ...pilihan("pdf")]] : [])
+		];
+	});
 
 	async function unduh() {
 		const sem = session.value?.semesterId;
@@ -224,7 +240,7 @@
 						@click="simpan" />
 					<UDropdownMenu :items="cetakItems" :content="{ align: 'end' }">
 						<UButton
-							label="Cetak"
+							:label="bisaPdf() ? 'Cetak / PDF' : 'Cetak'"
 							icon="lucide:printer"
 							trailing-icon="lucide:chevron-down"
 							color="neutral"

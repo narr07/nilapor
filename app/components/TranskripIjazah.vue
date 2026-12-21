@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { invoke } from "~/utils/jembatan";
+	import { bisaPdf, invoke, simpanPdf } from "~/utils/jembatan";
 
 	// Padanan e-Rapor: menu Transkrip Ijazah (Import Nomor Ijazah, Setting, Mapping Mapel, Input/Import Nilai,
 	// Cetak) digabung jadi satu halaman. Mapel transkrip = mapel rapor yang "Transkrip"-nya aktif
@@ -273,7 +273,8 @@
 	};
 	const belumLengkap = computed(() => siswa.value.filter(s => !s.noIjazah || !s.tanggalLulus || mapel.value.some(m => s.nilai[m.kode] === null || s.nilai[m.kode] === undefined)));
 
-	async function cetak() {
+	// keluaran "pdf": lembar yang sama langsung disimpan ke Downloads (Windows).
+	async function cetak(keluaran: "cetak" | "pdf" = "cetak") {
 		await flush();
 		await Promise.all([
 			db.setSetting("transkrip_tempat", atur.tempat.trim()),
@@ -283,7 +284,15 @@
 			db.setSetting("transkrip_kop", atur.pakaiKop ? "1" : "0")
 		]);
 		await nextTick();
-		window.print();
+		if (keluaran === "cetak")
+			return window.print();
+		try {
+			const path = await simpanPdf(`Transkrip ${kelasNama.value}`, { w: 215, h: 330 });
+			toast.add({ title: "PDF tersimpan di Downloads", description: path, color: "success", icon: "lucide:file-check" });
+		}
+		catch (e) {
+			toast.add({ title: "Gagal menyimpan PDF", description: pesanError(e), color: "error" });
+		}
 	}
 </script>
 
@@ -472,8 +481,17 @@
 						size="lg"
 						icon="lucide:printer"
 						:disabled="!siswa.length"
-						@click="cetak">
+						@click="cetak()">
 						Cetak {{ siswa.length }} Transkrip
+					</UButton>
+					<UButton
+						v-if="bisaPdf()"
+						block
+						variant="outline"
+						icon="lucide:file-down"
+						:disabled="!siswa.length"
+						@click="cetak('pdf')">
+						Simpan PDF
 					</UButton>
 					<p class="text-xs text-muted">
 						Kertas F4. Di dialog cetak pilih printer atau Microsoft Print to PDF.
