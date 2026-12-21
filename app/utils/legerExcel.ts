@@ -8,24 +8,41 @@ import { sheetName } from "./nilaiExcel";
 // Jumlah/rata-rata/peringkat ditulis sebagai rumus, jadi tetap benar kalau nilai diubah di Excel.
 
 
-export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
+const rataDari = (xs: (number | null)[]) => {
+	const ada = xs.filter((x): x is number => x !== null);
+	return ada.length ? ada.reduce((a, b) => a + b, 0) / ada.length : null;
+};
+
+// Angka leger satu kelas, dipakai bersama oleh Excel dan cetak leger supaya angkanya pasti sama.
+export function dataLeger(k: RaporKelas) {
 	// Kolom mapel = gabungan semua yang muncul di kelas ini, urut seperti di rapor.
 	const mapel = new Map<string, string>();
 	k.siswa.forEach(s => s.kelompok.forEach(g => g.mapel.forEach(m => mapel.set(m.kode, m.singkat || m.nama))));
 	const kode = [...mapel.keys()];
-	const n = kode.length;
-	const cJml = 2 + n;
-	const [cRata, cRank] = [cJml + 1, cJml + 2];
-
 	const nilai = k.siswa.map((s) => {
 		const of = new Map(s.kelompok.flatMap(g => g.mapel).map(m => [m.kode, m.nilai]));
 		return kode.map(x => of.get(x) ?? null);
 	});
-	const rataSiswa = nilai.map((v) => {
-		const ada = v.filter((x): x is number => x !== null);
-		return ada.length ? ada.reduce((a, b) => a + b, 0) / ada.length : null;
-	});
-	const rank = peringkat(rataSiswa);
+	const jumlah = nilai.map(v => v.reduce<number>((a, b) => a + (b ?? 0), 0));
+	const rataSiswa = nilai.map(rataDari);
+	return {
+		mapel: kode.map(x => ({ kode: x, singkat: mapel.get(x)! })),
+		nilai,
+		jumlah,
+		rataSiswa,
+		rank: peringkat(rataSiswa),
+		rataMapel: kode.map((_, j) => rataDari(nilai.map(v => v[j]!))),
+		rataJumlah: rataDari(jumlah),
+		rataRata: rataDari(rataSiswa)
+	};
+}
+
+export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
+	const { mapel, nilai, jumlah, rataSiswa, rank } = dataLeger(k);
+	const kode = mapel.map(m => m.kode);
+	const n = kode.length;
+	const cJml = 2 + n;
+	const [cRata, cRank] = [cJml + 1, cJml + 2];
 
 	const R0 = 7; // baris judul tabel (0-based)
 	const r1 = R0 + 1;
@@ -41,7 +58,7 @@ export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
 		["Wali Kelas", null, `: ${k.wali?.nama ?? "-"}`],
 		["Semester", null, `: ${semester}`],
 		[],
-		["No", "Nama Siswa", ...kode.map(x => mapel.get(x)!), "Jumlah", "Rata-rata", "Peringkat"]
+		["No", "Nama Siswa", ...mapel.map(m => m.singkat), "Jumlah", "Rata-rata", "Peringkat"]
 	];
 	k.siswa.forEach((s, i) => {
 		const r = r1 + i + 1; // nomor baris Excel
@@ -59,7 +76,6 @@ export function sheetLeger(k: RaporKelas): XLSX.WorkSheet {
 		const ada = vs.filter((x): x is number => x !== null);
 		return ada.length ? { f: `AVERAGE(${rentang(c)})`, v: bulat2(ada.reduce((a, b) => a + b, 0) / ada.length) } : null;
 	};
-	const jumlah = nilai.map(v => v.reduce<number>((a, b) => a + (b ?? 0), 0));
 	baris.push([
 		"Rata-rata Kelas",
 		null,

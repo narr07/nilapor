@@ -183,6 +183,8 @@ export function useGuruSync() {
 			params: [n.semester_id, n.rombongan_belajar_id, n.peserta_didik_id, n.predikat, n.keterangan]
 		})));
 
+		// Penanda waktu tarik (jam database ini): ekskul yang diubah sesudahnya = isian guru sendiri.
+		await db.setSetting("ekskul_tarik_at", (await db.scalar<string>("SELECT datetime('now','localtime')")) ?? "");
 		await db.setSetting("mode", "guru");
 		await db.setSetting("guru_username", guru.username);
 		await db.setSetting("last_pull", JSON.stringify({ at: new Date().toLocaleString("sv-SE"), semesterId: sem }));
@@ -282,7 +284,9 @@ export function useGuruSync() {
 	}
 
 	// Isian wali kelas satu kelas (kehadiran, catatan, kenaikan). Boleh dikirim ulang kapan saja.
-	async function isiWalas(semesterId: string, rombelId: string) {
+	// hanyaDiubah: ekskul yang dikirim hanya yang diubah guru sesudah tarik data (simpan langsung dari
+	// browser). Admin lalu menimpanya, jadi isian pembina yang tidak disentuh wali kelas tetap aman.
+	async function isiWalas(semesterId: string, rombelId: string, hanyaDiubah = false) {
 		const input = { semesterId, rombelId };
 		const siswa = await db.query(
 			`SELECT peserta_didik_id, sakit, izin, alpa, catatan, naik, kokurikuler FROM rapor_siswa
@@ -297,10 +301,11 @@ export function useGuruSync() {
 		// Nilai ekskul siswa kelas ini (wali kelas boleh mengisi kalau pembina belum).
 		const ekskul = await db.query(
 			`SELECT rombongan_belajar_id, peserta_didik_id, predikat, keterangan FROM nilai_ekskul
-			WHERE semester_id = ? AND peserta_didik_id IN (SELECT peserta_didik_id FROM anggota_rombel WHERE rombongan_belajar_id = ?)`,
+			WHERE semester_id = ? AND peserta_didik_id IN (SELECT peserta_didik_id FROM anggota_rombel WHERE rombongan_belajar_id = ?)
+			${hanyaDiubah ? "AND updated_at > COALESCE((SELECT value FROM settings WHERE key = 'ekskul_tarik_at'), '')" : ""}`,
 			[input.semesterId, input.rombelId]
 		);
-		return { semester_id: semesterId, rombongan_belajar_id: rombelId, siswa, kokurikuler, ekskul };
+		return { semester_id: semesterId, rombongan_belajar_id: rombelId, siswa, kokurikuler, ekskul, ekskul_diubah: hanyaDiubah };
 	}
 
 	async function kirimWalas(input: { pin: string, password: string, rombelId: string, semesterId: string }) {
@@ -367,21 +372,34 @@ export function useGuruSync() {
 
 	// Simpan langsung semua isian guru ke admin: nilai (belum dikunci), isian wali kelas, nilai ekskul.
 	// Dipanggil otomatis beberapa detik setelah ada perubahan di browser.
+	// Tiap bagian disimpan sendiri-sendiri: kalau nilai ditolak (mis. mapel diubah admin), catatan,
+	// kehadiran, dan ekskul tetap sampai. Galatnya dikumpulkan lalu dilaporkan sekaligus.
 	async function simpanLangsung(ptkId: string, semesterId: string) {
+		const galat: string[] = [];
+		const coba = async (apa: string, fn: () => Promise<unknown>) => {
+			try {
+				await fn();
+			}
+			catch (e) {
+				galat.push(`${apa}: ${pesanError(e)}`);
+			}
+		};
 		const prs = await db.query<{ id: number }>(
 			"SELECT id FROM pembelajaran_rapor WHERE ptk_id = ? AND semester_id = ? AND terkunci = 0",
 			[ptkId, semesterId]
 		);
 		if (prs.length)
-			await webApi("/api/web/simpan-nilai", await isiNilai(prs.map(p => p.id), semesterId));
+			await coba("Nilai", async () => webApi("/api/web/simpan-nilai", await isiNilai(prs.map(p => p.id), semesterId)));
 		const wali = await db.query<{ rombongan_belajar_id: string }>(
 			"SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ? AND semester_id = ? AND jenis_rombel = '1'",
 			[ptkId, semesterId]
 		);
 		for (const w of wali) {
-			const isi = await isiWalas(semesterId, w.rombongan_belajar_id);
-			if (isi.siswa.length || isi.kokurikuler.length || isi.ekskul.length)
-				await webApi("/api/web/kirim-walas", isi);
+			await coba("Data wali kelas", async () => {
+				const isi = await isiWalas(semesterId, w.rombongan_belajar_id, true);
+				if (isi.siswa.length || isi.kokurikuler.length || isi.ekskul.length)
+					await webApi("/api/web/kirim-walas", isi);
+			});
 		}
 		const ekskul = await db.query<{ rombongan_belajar_id: string }>(
 			"SELECT rombongan_belajar_id FROM rombel WHERE ptk_id = ? AND semester_id = ? AND jenis_rombel = '51'",
@@ -393,8 +411,10 @@ export function useGuruSync() {
 				[semesterId, e.rombongan_belajar_id]
 			);
 			if (siswa.length)
-				await webApi("/api/web/kirim-ekskul", { semester_id: semesterId, rombongan_belajar_id: e.rombongan_belajar_id, siswa });
+				await coba("Nilai ekskul", () => webApi("/api/web/kirim-ekskul", { semester_id: semesterId, rombongan_belajar_id: e.rombongan_belajar_id, siswa }));
 		}
+		if (galat.length)
+			throw new Error(galat.join(" · "));
 	}
 
 	return { serverUrl, jalur, tarik, tarikDrive, kesiapan, kirim, kirimWalas, kirimEkskul, masukBrowser, simpanLangsung };

@@ -12,11 +12,12 @@
 	const { session, waliRombel } = useAuth();
 	const { muat, muatPelengkap } = useRapor();
 
-	// Jenis cetak: nilai rapor (Laporan Hasil Belajar) atau pelengkap (sampul + identitas).
-	const jenis = ref<"nilai" | "pelengkap">("nilai");
+	// Jenis cetak: nilai rapor (Laporan Hasil Belajar), pelengkap (sampul + identitas), atau leger kelas.
+	const jenis = ref<"nilai" | "pelengkap" | "leger">("nilai");
 	const jenisItems = [
 		{ value: "nilai", label: "Nilai Rapor" },
-		{ value: "pelengkap", label: "Pelengkap Rapor" }
+		{ value: "pelengkap", label: "Pelengkap" },
+		{ value: "leger", label: "Leger" }
 	];
 
 	// ===== Pengaturan cetak (diingat) =====
@@ -27,6 +28,8 @@
 	type Kertas = keyof typeof KERTAS;
 	// Margin diatur di dalam halaman rapor sendiri (@page margin 0), jadi browser tidak mencetak tanggal/URL.
 	const ukuranKertas = computed(() => ({ w: KERTAS[atur.kertas].w, h: KERTAS[atur.kertas].h }));
+	// Leger dicetak mendatar.
+	const kertasLeger = computed(() => ({ w: KERTAS[atur.kertas].h, h: KERTAS[atur.kertas].w }));
 
 	// ===== Zoom pratinjau: pas halaman / pas lebar (transform scale, tidak memengaruhi cetak) =====
 	type Zoom = "halaman" | "lebar";
@@ -112,7 +115,7 @@
 
 	// Ukuran & margin kertas untuk cetak (margin kiri lebih lebar untuk jilid).
 	useHead(() => ({
-		style: [{ key: "rapor-page", textContent: `@page { size: ${KERTAS[atur.kertas].size}; margin: 0; }` }]
+		style: [{ key: "rapor-page", textContent: `@page { size: ${jenis.value === "leger" ? `${kertasLeger.value.w}mm ${kertasLeger.value.h}mm` : KERTAS[atur.kertas].size}; margin: 0; }` }]
 	}));
 
 	// ===== Kelas & data =====
@@ -182,7 +185,7 @@
 	type Cakupan = "siswa" | "kelas" | "semua";
 	const cakupan = ref<Cakupan>("kelas");
 	const cakupanItems = computed(() => [
-		{ value: "siswa", label: "Satu siswa" },
+		...(jenis.value === "leger" ? [] : [{ value: "siswa", label: "Satu siswa" }]),
 		{ value: "kelas", label: "Satu kelas" },
 		...(kelasList.value.length > 1 ? [{ value: "semua", label: "Semua kelas" }] : [])
 	]);
@@ -210,7 +213,13 @@
 	// Rapor nilai menyusun halamannya sendiri setelah tampil (ukur dulu, baru dibagi per halaman).
 	// Dialog cetak baru dibuka setelah semua lembar selesai disusun; kalau tidak, hasil cetaknya kosong.
 	const tersusun = ref(new Set<string>());
-	const lembar = computed(() => !bolehRender.value ? [] : (cakupan.value === "semua"
+	watch(jenis, (j) => {
+		if (j === "leger" && cakupan.value === "siswa")
+			cakupan.value = "kelas";
+	});
+	// Leger: satu lembar per kelas.
+	const legerCetak = computed(() => (!bolehRender.value || jenis.value !== "leger" ? [] : cakupan.value === "semua" ? semuaKelasData.value.map(k => k.data) : data.value ? [data.value] : []));
+	const lembar = computed(() => !bolehRender.value || jenis.value === "leger" ? [] : (cakupan.value === "semua"
 		? semuaKelasData.value.flatMap(k => k.data.siswa.map(s => ({ key: s.id, data: k.data, pelengkap: k.pelengkap, siswa: s })))
 		: data.value && pelengkap.value ? dicetak.value.map(s => ({ key: s.id, data: data.value!, pelengkap: pelengkap.value!, siswa: s })) : []));
 	const pelengkapDari = (p: PelengkapKelas, id: string) => p.siswa.find(s => s.id === id);
@@ -240,6 +249,8 @@
 
 	const pelengkapOf = (id: string) => pelengkap.value?.siswa.find(s => s.id === id);
 	const labelCetak = computed(() => {
+		if (jenis.value === "leger")
+			return cakupan.value === "semua" ? `Cetak Leger ${kelasList.value.length} kelas` : `Cetak Leger ${data.value?.kelas.nama ?? ""}`;
 		const n = cakupan.value === "semua" ? jumlahSemua.value : dicetak.value.length;
 		const apa = jenis.value === "pelengkap" ? "Pelengkap" : "Rapor";
 		return cakupan.value === "siswa" ? `Cetak ${apa}` : `Cetak ${n} ${apa}${cakupan.value === "semua" ? " (semua kelas)" : ""}`;
@@ -546,7 +557,7 @@
 					<template #content>
 						<p class="max-w-xs p-3 text-xs text-muted">
 							Pilih printer untuk mencetak, atau <b>Microsoft Print to PDF</b> untuk satu file PDF.
-							Pastikan kertas {{ atur.kertas }}, skala 100%, margin "Default" atau "Tidak ada", dan "Header dan footer" tidak dicentang.
+							Pastikan kertas {{ atur.kertas }}{{ jenis === "leger" ? " mendatar (landscape)" : "" }}, skala 100%, margin "Default" atau "Tidak ada", dan "Header dan footer" tidak dicentang.
 						</p>
 					</template>
 				</UPopover>
@@ -573,7 +584,7 @@
 					</UTooltip>
 				</UFieldGroup>
 				<USelectMenu
-					v-if="pratinjauItems.length > 1"
+					v-if="pratinjauItems.length > 1 && jenis !== 'leger'"
 					:model-value="pratinjau?.id"
 					:items="pratinjauItems"
 					value-key="value"
@@ -595,6 +606,13 @@
 							:tanggal="atur.tanggal"
 							:tanda-tangan="atur.tandaTangan"
 							:kertas="ukuranKertas"
+						/>
+						<LegerLembar
+							v-else-if="jenis === 'leger'"
+							:data="data"
+							:tempat="atur.tempat"
+							:tanggal="atur.tanggal"
+							:kertas="kertasLeger"
 						/>
 						<RaporPelengkap
 							v-else-if="pelengkap && pelengkapOf(pratinjau.id)"
@@ -638,6 +656,14 @@
 	<!-- Isi yang benar-benar dicetak: hanya tampil saat mencetak, satu rapor per halaman baru. -->
 	<Teleport to="body">
 		<div class="cetak-root">
+			<div v-for="k in legerCetak" :key="k.kelas.nama" class="cetak-siswa">
+				<LegerLembar
+					:data="k"
+					:tempat="atur.tempat"
+					:tanggal="atur.tanggal"
+					:kertas="kertasLeger"
+				/>
+			</div>
 			<div v-for="l in lembar" :key="l.key" class="cetak-siswa">
 				<RaporLembar
 					v-if="jenis === 'nilai'"

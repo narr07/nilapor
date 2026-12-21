@@ -9,6 +9,16 @@
 - Lembar rekap memuat tabel target dan rata-rata nilai semua kelas, dengan tempat tanda tangan pengawas dan kepala sekolah.
 - Tempat dan tanggal tanda tangan mengikuti pengaturan Cetak Rapor.
 
+### Cetak Leger
+
+- Leger kini bisa dicetak langsung dan dipratinjau di halaman Cetak Rapor (jenis cetak Leger), tidak hanya diunduh sebagai Excel.
+- Kertas mendatar, satu kelas per halaman, atau semua kelas sekaligus. Angkanya sama persis dengan Excel leger.
+
+### Perbaikan
+
+- Isian dari browser (catatan wali kelas, kehadiran, kenaikan, kokurikuler, nilai ekskul) tetap sampai ke admin walaupun simpan nilai sedang ditolak. Sebelumnya, satu penolakan membuat semua isian berikutnya tidak terkirim.
+- Perubahan predikat dan catatan ekskul oleh wali kelas di browser kini masuk ke admin, tidak hanya saat masih kosong. Isian pembina yang tidak diubah wali kelas tetap aman.
+
 ## 0.5.1 (21 Desember 2026)
 
 ### Perbaikan

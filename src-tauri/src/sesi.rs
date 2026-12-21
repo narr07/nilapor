@@ -719,6 +719,10 @@ pub(crate) struct KirimWalasReq {
 	kokurikuler: Vec<KokurikulerIn>,
 	#[serde(default)]
 	ekskul: Vec<EkskulWalasIn>,
+	// true = ekskul yang dikirim hanya yang diubah wali kelas (simpan langsung dari browser), jadi
+	// menimpa isian admin/pembina. false (kirim dari aplikasi) = hanya mengisi yang masih kosong.
+	#[serde(default)]
+	ekskul_diubah: bool,
 }
 
 async fn api_kirim_walas(State(app): State<AppHandle>, Json(req): Json<KirimWalasReq>) -> ApiResult {
@@ -815,8 +819,8 @@ pub(crate) fn simpan_walas(conn: &mut rusqlite::Connection, guru: &Guru, req: &K
 			VALUES (?1, ?2, ?3, ?4, ?5, datetime('now','localtime'))
 			ON CONFLICT (semester_id, rombongan_belajar_id, peserta_didik_id) DO UPDATE SET
 				predikat = excluded.predikat, keterangan = excluded.keterangan, updated_at = excluded.updated_at
-			WHERE nilai_ekskul.predikat IS NULL",
-			rusqlite::params![req.semester_id, x.rombongan_belajar_id, x.peserta_didik_id, x.predikat, x.keterangan],
+			WHERE nilai_ekskul.predikat IS NULL OR ?6",
+			rusqlite::params![req.semester_id, x.rombongan_belajar_id, x.peserta_didik_id, x.predikat, x.keterangan, req.ekskul_diubah],
 		)
 		.map_err(e)?;
 	}
