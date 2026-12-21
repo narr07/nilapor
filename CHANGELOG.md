@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.4 (21 Desember 2026)
+
+### Data Dapodik diperbarui otomatis
+
+- Setiap kali NILAPOR admin dibuka, identitas sekolah, guru, dan siswa diperbarui sendiri dari Dapodik: alamat, telepon, pendidikan sebelumnya, pekerjaan orang tua, dan lainnya. Jadi setelah operator melengkapi data di Dapodik, Pelengkap Rapor ikut lengkap tanpa perlu menekan Ambil Data Dapodik.
+- Pembaruan ini hanya memperbarui, tidak menghapus apa pun. Kelas, anggota kelas, nilai, catatan, dan koreksi siswa tidak disentuh. Kalau Dapodik tidak bisa dihubungi atau mengirim data kosong, pembaruan dilewati.
+- Kalau ada siswa yang datanya berubah, muncul pemberitahuan singkat berisi jumlahnya.
+
 ## 0.5.3 (21 Desember 2026)
 
 ### Pindah Data Kelas
