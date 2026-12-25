@@ -23,7 +23,7 @@ export default defineNuxtConfig({
 			meta: [
 				{
 					name: "description",
-					content: "Aplikasi rapor SD Kurikulum Merdeka gratis yang berjalan di laptop sekolah. Data ditarik dari Web Service Dapodik, guru mengisi nilai dari rumah, dan rapor dicetak per kelas."
+					content: "Aplikasi rapor SD Kurikulum Merdeka gratis di laptop sekolah. Data ditarik dari Dapodik, guru mengisi nilai dari rumah, dan rapor dicetak per kelas."
 				},
 				{
 					name: "author",
@@ -107,7 +107,7 @@ export default defineNuxtConfig({
 		serverBundle: "local",
 		fallbackToApi: false,
 		clientBundle: {
-			scan: true,
+			scan: { globInclude: ["app/**/*.vue", "app/**/*.ts", "content/**/*.md", "content/**/*.yml"] },
 			sizeLimitKb: 512,
 			icons: [
 				"lucide:rocket",
